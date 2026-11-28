@@ -1,0 +1,229 @@
+function tr(key) {
+  return window.koskuI18n ? window.koskuI18n.t(key) : key;
+}
+
+function getClientId() {
+  let clientId = localStorage.getItem("kosku-client-id");
+  if (!clientId) {
+    clientId = crypto.randomUUID();
+    localStorage.setItem("kosku-client-id", clientId);
+  }
+  return clientId;
+}
+
+async function requestApi(path, body) {
+  try {
+    const response = await fetch(path, {
+      method: "POST",
+      credentials: "same-origin",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Kosku-Client": getClientId()
+      },
+      body: JSON.stringify({ ...body, clientId: getClientId() })
+    });
+    const contentType = response.headers.get("content-type") || "";
+    if (!contentType.includes("application/json")) {
+      throw new Error("KosKu PHP API tidak tersedia.");
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(result.error || "Permintaan ke server gagal.");
+      error.status = response.status;
+      throw error;
+    }
+    return result;
+  } catch (error) {
+    if (error.status) throw error;
+    if (!path.includes("api.php")) throw error;
+    const action = new URL(path, window.location.href).searchParams.get("action");
+    if (action === "register") {
+      const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
+      if (!Array.isArray(accounts)) throw new Error(tr("auth.storageError"));
+      if (accounts.some(account => account.email === body.email)) throw new Error("Email sudah digunakan.");
+      if (!crypto.subtle) throw new Error(tr("auth.storageError"));
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(body.password), "PBKDF2", false, ["deriveBits"]);
+      const bits = await crypto.subtle.deriveBits({
+        name: "PBKDF2",
+        salt,
+        iterations: 120000,
+        hash: "SHA-256"
+      }, key, 256);
+      const account = {
+        id: accounts.length + 1,
+        name: body.name,
+        email: body.email,
+        role: body.role,
+        passwordSalt: btoa(String.fromCharCode(...salt)),
+        passwordHash: btoa(String.fromCharCode(...new Uint8Array(bits)))
+      };
+      accounts.push(account);
+      localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
+      localStorage.setItem("kosku-static-account", JSON.stringify({
+        id: account.id,
+        name: account.name,
+        email: account.email,
+        role: account.role
+      }));
+      return { ok: true };
+    }
+    if (action === "login") {
+      const account = await verifyLegacyAccount(body.email, body.password);
+      if (!account) {
+        const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
+        const item = Array.isArray(accounts)
+          ? accounts.find(candidate => candidate.email === body.email && candidate.passwordSalt && candidate.passwordHash)
+          : null;
+        if (!item) {
+          const loginError = new Error("Email atau kata sandi salah.");
+          loginError.status = 401;
+          throw loginError;
+        }
+        const valid = await verifyStoredAccount(item, body.password);
+        if (!valid) {
+          const loginError = new Error("Email atau kata sandi salah.");
+          loginError.status = 401;
+          throw loginError;
+        }
+        localStorage.setItem("kosku-static-account", JSON.stringify({
+          id: item.id,
+          name: item.name,
+          email: item.email,
+          role: item.role
+        }));
+        return { ok: true };
+      }
+      localStorage.setItem("kosku-static-account", JSON.stringify({
+        id: account.id,
+        name: account.name,
+        email: account.email,
+        role: account.role
+      }));
+      return { ok: true };
+    }
+    throw error;
+  }
+}
+
+function decodeBase64(value) {
+  return Uint8Array.from(atob(value), character => character.charCodeAt(0));
+}
+
+async function verifyLegacyAccount(email, password) {
+  const accounts = JSON.parse(localStorage.getItem("kosku-accounts") || "[]");
+  if (!Array.isArray(accounts)) return null;
+  const account = accounts.find(item => item.email === email && item.passwordSalt && item.passwordHash);
+  if (!account || !crypto.subtle) return null;
+  if (!await verifyStoredAccount(account, password)) return null;
+  return account;
+}
+
+async function verifyStoredAccount(account, password) {
+  const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveBits"]);
+  const bits = await crypto.subtle.deriveBits({
+    name: "PBKDF2",
+    salt: decodeBase64(account.passwordSalt),
+    iterations: 120000,
+    hash: "SHA-256"
+  }, key, 256);
+  const submittedHash = new Uint8Array(bits);
+  const storedHash = decodeBase64(account.passwordHash);
+  return submittedHash.length === storedHash.length &&
+    submittedHash.every((byte, index) => byte === storedHash[index]);
+}
+
+function showAuthMessage(message) {
+  const element = document.querySelector("#auth-message");
+  element.textContent = message;
+  element.classList.add("visible");
+}
+
+document.querySelectorAll("[data-password-toggle]").forEach(button => {
+  button.addEventListener("click", () => {
+    const input = document.getElementById(button.dataset.passwordToggle);
+    const reveal = input.type === "password";
+    input.type = reveal ? "text" : "password";
+    button.textContent = tr(reveal ? "auth.hide" : "auth.show");
+    button.setAttribute("aria-label", tr(reveal ? "auth.hidePassword" : "auth.showPassword"));
+  });
+});
+
+const registrationForm = document.querySelector("#register-form");
+if (registrationForm) {
+  registrationForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const password = registrationForm.elements.password;
+    const confirmPassword = registrationForm.elements.confirmPassword;
+    if (password.value !== confirmPassword.value) {
+      confirmPassword.setCustomValidity(tr("auth.passwordMismatch"));
+      confirmPassword.reportValidity();
+      confirmPassword.addEventListener("input", () => confirmPassword.setCustomValidity(""), { once: true });
+      return;
+    }
+
+    const email = String(registrationForm.elements.email.value).trim().toLocaleLowerCase("id-ID");
+    const role = String(registrationForm.elements.role.value);
+    if (!["pencari", "pemilik"].includes(role)) {
+      showAuthMessage(tr("auth.invalidRole"));
+      return;
+    }
+    const submitButton = registrationForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      await requestApi("api.php?action=register", {
+        name: String(registrationForm.elements.name.value).trim(),
+        email,
+        role,
+        password: password.value
+      });
+      window.location.href = "index.html";
+    } catch (error) {
+      console.error("Could not create the KosKu account in the local SQL database.", error);
+      showAuthMessage(error instanceof Error ? error.message : tr("auth.storageError"));
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+}
+
+const loginForm = document.querySelector("#login-form");
+if (loginForm) {
+  loginForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = String(loginForm.elements.email.value).trim().toLocaleLowerCase("id-ID");
+    const password = String(loginForm.elements.password.value);
+    const submitButton = loginForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      await requestApi("api.php?action=login", { email, password });
+      window.location.href = "index.html";
+    } catch (error) {
+      if (error.status === 401) {
+        try {
+          const legacyAccount = await verifyLegacyAccount(email, password);
+          if (legacyAccount) {
+            await requestApi("api.php?action=register", {
+              name: legacyAccount.name,
+              email: legacyAccount.email,
+              role: legacyAccount.role,
+              password
+            });
+            const accounts = JSON.parse(localStorage.getItem("kosku-accounts") || "[]");
+            const remainingAccounts = accounts.filter(account => account.email !== email);
+            if (remainingAccounts.length) localStorage.setItem("kosku-accounts", JSON.stringify(remainingAccounts));
+            else localStorage.removeItem("kosku-accounts");
+            window.location.href = "index.html";
+            return;
+          }
+        } catch (migrationError) {
+          error = migrationError;
+        }
+      }
+      console.error("Could not sign in to the KosKu account using the local SQL database.", error);
+      showAuthMessage(error instanceof Error ? error.message : tr("auth.loginError"));
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+}

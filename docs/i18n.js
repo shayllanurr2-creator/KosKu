@@ -1,0 +1,336 @@
+(() => {
+  const translations = {
+    id: {
+      "nav.label": "Navigasi utama", "nav.search": "Cari Kos", "nav.explore": "Jelajahi", "nav.login": "Masuk",
+      "nav.logout": "Keluar", "nav.favorites": "Favorit", "nav.home": "KosKu Beranda", "nav.backHome": "Kembali ke beranda",
+      "settings.language": "Bahasa", "settings.theme": "Tema", "settings.toggleTheme": "Ubah tema", "settings.darkMode": "Mode gelap", "settings.lightMode": "Mode terang",
+      "admin.backToWebsite": "Kembali ke website", "admin.navigation": "Navigasi dashboard", "admin.menu": "MENU ADMIN",
+      "admin.overview": "Ringkasan", "admin.listings": "Listing kos", "admin.users": "Pengguna", "admin.reviews": "Ulasan",
+      "admin.sidebarNote": "Dashboard hanya dapat diakses akun dengan peran admin.", "admin.accessRequired": "Akses admin diperlukan",
+      "admin.accessDescription": "Masuk dengan akun admin untuk melihat dashboard dan mengelola data KosKu.",
+      "admin.signIn": "Masuk ke akun", "admin.loading": "Menghubungkan ke dashboard...", "admin.eyebrow": "PUSAT KONTROL KOSKU",
+      "admin.title": "Dashboard admin", "admin.description": "Ringkasan pengguna, listing, dan aktivitas di platform.",
+      "admin.stats": "Statistik KosKu", "admin.totalUsers": "Total pengguna", "admin.allAccounts": "Semua akun terdaftar",
+      "admin.includesPending": "Termasuk menunggu acc", "admin.pendingApproval": "Menunggu acc", "admin.needsReview": "Perlu ditinjau admin",
+      "admin.totalReviews": "Total ulasan", "admin.catalogReviews": "Ulasan di katalog KosKu", "admin.owners": "Pemilik kos",
+      "admin.ownerAccounts": "Akun dengan peran pemilik", "admin.catalogModeration": "MODERASI KATALOG",
+      "admin.listingApproval": "Persetujuan listing kos", "admin.listingApprovalDescription": "Listing baru hanya tampil setelah disetujui admin.",
+      "admin.searchListings": "Cari listing", "admin.searchPlaceholder": "Cari nama atau lokasi...", "admin.propertyName": "Nama kos",
+      "admin.location": "Lokasi", "admin.type": "Tipe", "admin.pricePerMonth": "Harga / bulan", "admin.owner": "Pemilik",
+      "admin.status": "Status", "admin.actions": "Aksi", "admin.noListings": "Belum ada listing kos yang ditambahkan.",
+      "admin.community": "KOMUNITAS", "admin.registeredAccounts": "Akun terdaftar di KosKu (maksimal 200 terbaru).",
+      "admin.name": "Nama", "admin.role": "Peran", "admin.registrationDate": "Tanggal daftar",
+      "admin.noUsers": "Belum ada pengguna terdaftar.", "admin.tenantFeedback": "MASUKAN PENGHUNI",
+      "admin.latestReviews": "Ulasan terbaru", "admin.reviewModerationDescription": "Hapus ulasan yang melanggar aturan komunitas.",
+      "admin.reviewer": "Pengulas", "admin.review": "Ulasan", "admin.rating": "Rating", "admin.date": "Tanggal",
+      "admin.noReviews": "Belum ada ulasan.", "admin.footer": "KosKu Admin · Data dikelola di server lokal",
+      "admin.adminRole": "Admin", "admin.ownerRole": "Pemilik", "admin.renterRole": "Pencari kos",
+      "admin.typeWomen": "Putri", "admin.typeMen": "Putra", "admin.typeMixed": "Campur",
+      "admin.noName": "Tanpa nama", "admin.pending": "Menunggu", "admin.rejected": "Ditolak", "admin.approved": "Disetujui",
+      "admin.approve": "Setujui", "admin.reject": "Tolak", "admin.delete": "Hapus", "admin.tenant": "Penghuni kos",
+      "admin.propertyRef": "Kos #{id}", "admin.ratingOutOf": "Rating {rating} dari 5", "admin.confirmDelete": "Yakin ingin menghapus {label}? Tindakan ini tidak dapat dibatalkan.",
+      "admin.confirmReview": "Yakin ingin {action} listing ini?", "admin.approving": "menyetujui", "admin.rejecting": "menolak",
+      "admin.deleted": "{label} berhasil dihapus.", "admin.deleteFailed": "Gagal menghapus {label}.",
+      "admin.approvedNotice": "Listing disetujui dan sekarang tampil di katalog.",
+      "admin.rejectedNotice": "Listing ditolak dan tidak akan ditampilkan di katalog.",
+      "admin.reviewFailed": "Gagal {action} listing.", "admin.listingLabel": "listing kos", "admin.reviewLabel": "ulasan",
+      "admin.dashboardLoadFailed": "Dashboard gagal dimuat. Periksa server dan database.",
+      "admin.signOutFailed": "Tidak bisa keluar dari akun.", "admin.member": "Admin",
+      "hero.eyebrow": "TEMAN CARI KOS MAHASISWA", "hero.titleFirst": "Cari kos yang pas,", "hero.titleSecond": "tanpa harus keliling.",
+      "hero.description": "Temukan tempat tinggal nyaman dekat kampus. Bandingkan harga, fasilitas, dan lokasi dalam satu tempat.",
+      "hero.socialProof": "mahasiswa menemukan kosnya", "hero.comfort": "Tempat nyaman", "hero.feelsLikeHome": "terasa seperti rumah",
+      "search.location": "Mau tinggal di mana?", "search.locationPlaceholder": "Nama kampus atau daerah", "search.budget": "Budget per bulan",
+      "search.anyPrice": "Semua harga", "search.under1m": "Di bawah Rp1 juta", "search.under15m": "Di bawah Rp1,5 juta",
+      "search.under2m": "Di bawah Rp2 juta", "search.under3m": "Di bawah Rp3 juta",
+      "listing.kicker": "PILIHAN BUAT KAMU", "listing.title": "Kos pilihan di dekat kampus", "listing.subtitle": "Temukan tempat nyaman untuk memulai cerita barumu.",
+      "listing.sort": "Urutkan:", "listing.recommended": "Rekomendasi", "listing.priceLow": "Harga terendah", "listing.priceHigh": "Harga tertinggi",
+      "listing.filters": "Filter tipe kos", "listing.all": "Semua kos", "listing.womenOnly": "Kos putri", "listing.menOnly": "Kos putra",
+      "listing.mixed": "Kos campur", "listing.wifi": "Wi-Fi", "listing.privateBathroom": "Kamar mandi dalam",
+      "listing.popularArea": "Area populer mahasiswa", "listing.emptyTitle": "Belum ada kos yang cocok",
+      "listing.emptyDescription": "Coba ubah lokasi atau filter pencarianmu.", "listing.reset": "Hapus semua filter",
+      "listing.amenities": "Fasilitas", "listing.aboutRoom": "Tentang kos ini",
+      "listing.askOwner": "Informasi lebih lanjut bisa ditanyakan langsung kepada pemilik kos.",
+      "listing.addFavorite": "Simpan ke favorit", "listing.removeFavorite": "Hapus dari favorit",
+      "listing.loadMore": "Jelajahi semua kos", "listing.results": "{count} kos ditemukan",
+      "listing.savedTitle": "Kos yang kamu simpan", "listing.savedSubtitle": "Semua tempat yang kamu tandai sebagai favorit.",
+      "listing.inArea": "Kos di {location}", "listing.noAmenities": "Belum dicantumkan",
+      "listing.distanceFallback": "Kos pilihan", "listing.details": "Lihat detail",
+      "reviews.title": "Rating & ulasan", "reviews.property": "Rating kos", "reviews.owner": "Rating pemilik",
+      "reviews.countOne": "{count} ulasan", "reviews.countMany": "{count} ulasan",
+      "reviews.ratingOutOf": "Rating {rating} dari 5", "reviews.writeReview": "Tulis ulasan",
+      "reviews.rateProperty": "Beri rating untuk kos", "reviews.rateOwner": "Beri rating untuk pemilik",
+      "reviews.starLabel": "{rating} dari 5 bintang", "reviews.name": "Nama (opsional)",
+      "reviews.namePlaceholder": "Nama kamu", "reviews.review": "Ulasan",
+      "reviews.reviewPlaceholder": "Bagikan pengalamanmu tentang kos dan pemiliknya...",
+      "reviews.submit": "Kirim ulasan", "reviews.prototypeNote": "Ulasan disimpan di database lokal dan dapat dilihat pengguna lain di server ini.",
+      "reviews.empty": "Belum ada ulasan. Jadilah yang pertama berbagi pengalaman.",
+      "reviews.anonymous": "Penghuni kos", "reviews.saved": "Rating dan ulasan berhasil disimpan.",
+      "reviews.ratingsRequired": "Pilih rating untuk kos dan pemilik.", "reviews.propertyMissing": "Data kos tidak ditemukan.",
+      "owner.post": "Pasang Kos", "owner.kicker": "PUNYA KOS KOSONG?", "owner.bannerTitle": "Temukan penghuni yang tepat.",
+      "owner.bannerDescription": "Pasang informasi kosmu dan jangkau lebih banyak mahasiswa.", "owner.postFree": "Pasang kos gratis",
+      "owner.forOwner": "UNTUK PEMILIK KOS", "owner.formIntro": "Kirim informasi kosmu. Listing akan tampil setelah disetujui admin.",
+      "owner.propertyName": "Nama kos", "owner.propertyNameExample": "Contoh: Kos Putri Melati", "owner.location": "Daerah / lokasi",
+      "owner.locationExample": "Contoh: Rawamangun", "owner.monthlyPrice": "Harga per bulan", "owner.propertyType": "Tipe kos",
+      "owner.perMonth": "/ bulan",
+      "owner.whatsapp": "Kontak WhatsApp", "owner.amenities": "Fasilitas", "owner.commaSeparated": "(pisahkan dengan koma)",
+      "owner.amenitiesExample": "Wi-Fi, AC, Kamar mandi dalam", "owner.description": "Deskripsi",
+      "owner.descriptionPlaceholder": "Ceritakan sedikit tentang kosmu...", "owner.showProperty": "Tampilkan kos",
+      "owner.localStorageNote": "Listing akan diperiksa admin sebelum ditampilkan kepada pencari kos.",
+      "owner.invalidPhone": "Masukkan nomor WhatsApp yang valid.", "owner.added": "Kos berhasil ditambahkan!",
+      "owner.toastUnavailable": "Penyimpanan browser tidak tersedia.",
+      "footer.tagline": "Cari kos yang sesuai, tanpa harus keliling.", "footer.copyright": "© 2025 KosKu. Dibuat untuk perjalanan barumu.",
+      "footer.auth": "© 2025 KosKu · Temukan tempat yang tepat untukmu.",
+      "modal.closeDetail": "Tutup detail", "modal.closeForm": "Tutup formulir",
+      "chat.close": "Tutup chat", "chat.owner": "Pemilik kos", "chat.prototypeNotice": "Pesan tersimpan di database lokal, tetapi belum terkirim ke pemilik kos.",
+      "chat.whatsapp": "Hubungi lewat WhatsApp", "chat.selectPhoto": "Pilih foto", "chat.sendPhoto": "Kirim foto",
+      "chat.shareLocation": "Bagikan lokasi", "chat.recordVoice": "Rekam voice note", "chat.writeMessage": "Tulis pesan",
+      "chat.messagePlaceholder": "Tulis pesan untuk pemilik...", "chat.send": "Kirim", "chat.saveMessage": "Simpan pesan",
+      "chat.empty": "Belum ada pesan. Mulai percakapan dengan menanyakan ketersediaan kamar atau fasilitas.",
+      "chat.photoAlt": "Foto yang dibagikan di chat", "chat.locationShared": "Lokasi dibagikan", "chat.openMaps": "Buka di Google Maps",
+      "chat.start": "Chat dengan pemilik kos", "chat.ownerPhoto": "Foto profil pemilik kos", "chat.noPhone": "Nomor telepon pemilik kos belum dicantumkan.",
+      "chat.saved": "Pesan tersimpan di database lokal, belum dikirim ke pemilik.", "chat.notSaved": "Pesan gagal disimpan ke database lokal.",
+      "chat.noVoiceSupport": "Browser ini tidak mendukung rekaman voice note.", "chat.recordingError": "Rekaman gagal. Periksa izin dan mikrofon perangkat.",
+      "chat.emptyAudio": "Tidak ada suara yang terekam.", "chat.audioTooLarge": "Voice note terlalu besar untuk disimpan. Coba rekam lebih singkat.",
+      "chat.audioSaveError": "Voice note gagal disimpan.", "chat.audioFormatError": "Format rekaman ini tidak dapat disimpan di browser.",
+      "chat.maxDuration": "Batas voice note 60 detik tercapai.", "chat.microphoneDenied": "Izin mikrofon ditolak. Aktifkan izin mikrofon untuk merekam.",
+      "chat.microphoneMissing": "Mikrofon tidak tersedia. Periksa perangkat lalu coba lagi.",
+      "chat.photoError": "Foto gagal diproses.", "chat.noLocationSupport": "Browser ini tidak mendukung berbagi lokasi.",
+      "chat.locationDenied": "Izin lokasi ditolak. Aktifkan izin lokasi untuk membagikan posisi.",
+      "chat.locationMissing": "Lokasi tidak dapat ditemukan. Coba lagi sebentar.", "chat.locationTimeout": "Permintaan lokasi terlalu lama. Coba lagi.",
+      "chat.locationError": "Lokasi gagal dibagikan.", "chat.phoneMissing": "Nomor telepon pemilik kos belum dicantumkan.",
+      "favorite.saved": "Kos disimpan ke favorit.", "favorite.removed": "Kos dihapus dari favorit.",
+      "owner.invalidPhone": "Masukkan nomor WhatsApp yang valid.", "owner.added": "Kos berhasil ditambahkan!",
+      "owner.toastUnavailable": "Penyimpanan browser tidak tersedia.",
+      "account.signOutError": "Tidak bisa keluar karena penyimpanan browser bermasalah.",
+      "voice.recordingStatus": "Merekam {time} · tekan mikrofon untuk mengirim (maks. 01:00)",
+      "auth.about": "Tentang KosKu", "auth.loginEyebrow": "TEMPAT BARU, CERITA BARU", "auth.loginTitle": "Mulai langkah<br>barumu dari sini.",
+      "auth.loginDescription": "Simpan kos favorit dan temukan tempat tinggal yang terasa seperti rumah.",
+      "auth.registerEyebrow": "TEMAN CARI KOS MAHASISWA", "auth.registerTitle": "Lebih dekat<br>dengan kos impian.",
+      "auth.registerDescription": "Buat akun KosKu dan kumpulkan pilihan kos terbaikmu dalam satu tempat.",
+      "auth.caption": "Cari kos yang sesuai, tanpa harus keliling.", "auth.loginKicker": "SENANG MELIHATMU LAGI",
+      "auth.loginHeading": "Masuk ke KosKu", "auth.loginIntro": "Masuk sebagai pencari kos atau pemilik untuk melanjutkan.",
+      "auth.registerKicker": "GABUNG BERSAMA KOSKU", "auth.registerHeading": "Buat akun baru",
+      "auth.registerIntro": "Pilih akun pencari kos atau pemilik, lalu mulai gunakan KosKu.",
+      "auth.email": "Email", "auth.password": "Kata sandi", "auth.passwordPlaceholder": "Masukkan kata sandi",
+      "auth.show": "Lihat", "auth.hide": "Sembunyikan", "auth.showPassword": "Tampilkan kata sandi", "auth.hidePassword": "Sembunyikan kata sandi",
+      "auth.noAccount": "Belum punya akun?", "auth.registerNow": "Daftar sekarang", "auth.hasAccount": "Sudah punya akun?",
+      "auth.fullName": "Nama lengkap", "auth.namePlaceholder": "Nama kamu", "auth.registerAs": "Daftar sebagai",
+      "auth.renter": "Pencari kos", "auth.owner": "Pemilik kos", "auth.passwordMin": "Minimal 8 karakter",
+      "auth.confirmPassword": "Konfirmasi kata sandi", "auth.confirmPasswordPlaceholder": "Ulangi kata sandi",
+      "auth.createAccount": "Buat akun", "auth.demoNote": "Akun disimpan di database MySQL lokal pada komputer ini.",
+      "auth.passwordMismatch": "Konfirmasi kata sandi belum sama.", "auth.invalidRole": "Pilih jenis akun pencari kos atau pemilik kos.",
+      "auth.duplicateEmail": "Email sudah terdaftar. Silakan masuk.",
+      "auth.storageFull": "Penyimpanan browser penuh. Hapus sebagian data browser lalu coba lagi.",
+      "auth.storageError": "Akun gagal dibuat karena penyimpanan browser tidak tersedia.",
+      "auth.invalidCredentials": "Email atau kata sandi salah.",
+      "auth.wrongPassword": "Email atau kata sandi salah. Coba periksa kembali.",
+      "auth.secureContext": "Fitur akun membutuhkan browser modern pada koneksi aman (HTTPS atau localhost).",
+      "auth.accountDataInvalid": "Data akun di browser tidak valid.",
+      "auth.loginError": "Proses masuk gagal karena penyimpanan browser tidak tersedia."
+    },
+    en: {
+      "nav.label": "Main navigation", "nav.search": "Find a room", "nav.explore": "Explore", "nav.login": "Sign in",
+      "nav.logout": "Sign out", "nav.favorites": "Favorites", "nav.home": "KosKu Home", "nav.backHome": "Back to home",
+      "settings.language": "Language", "settings.theme": "Theme", "settings.toggleTheme": "Toggle theme", "settings.darkMode": "Dark mode", "settings.lightMode": "Light mode",
+      "admin.backToWebsite": "Back to website", "admin.navigation": "Dashboard navigation", "admin.menu": "ADMIN MENU",
+      "admin.overview": "Overview", "admin.listings": "Room listings", "admin.users": "Users", "admin.reviews": "Reviews",
+      "admin.sidebarNote": "The dashboard is only accessible to accounts with the admin role.",
+      "admin.accessRequired": "Admin access required",
+      "admin.accessDescription": "Sign in with an admin account to view the dashboard and manage KosKu data.",
+      "admin.signIn": "Sign in to your account", "admin.loading": "Connecting to dashboard...", "admin.eyebrow": "KOSKU CONTROL CENTER",
+      "admin.title": "Admin dashboard", "admin.description": "An overview of users, listings, and activity on the platform.",
+      "admin.stats": "KosKu statistics", "admin.totalUsers": "Total users", "admin.allAccounts": "All registered accounts",
+      "admin.includesPending": "Including pending approval", "admin.pendingApproval": "Pending approval", "admin.needsReview": "Needs admin review",
+      "admin.totalReviews": "Total reviews", "admin.catalogReviews": "Reviews in the KosKu catalog", "admin.owners": "Room owners",
+      "admin.ownerAccounts": "Accounts with the owner role", "admin.catalogModeration": "CATALOG MODERATION",
+      "admin.listingApproval": "Room listing approvals", "admin.listingApprovalDescription": "New listings appear only after admin approval.",
+      "admin.searchListings": "Search listings", "admin.searchPlaceholder": "Search by name or location...", "admin.propertyName": "Room name",
+      "admin.location": "Location", "admin.type": "Type", "admin.pricePerMonth": "Price / month", "admin.owner": "Owner",
+      "admin.status": "Status", "admin.actions": "Actions", "admin.noListings": "No room listings have been added yet.",
+      "admin.community": "COMMUNITY", "admin.registeredAccounts": "Accounts registered on KosKu (up to 200 most recent).",
+      "admin.name": "Name", "admin.role": "Role", "admin.registrationDate": "Registration date",
+      "admin.noUsers": "No registered users yet.", "admin.tenantFeedback": "TENANT FEEDBACK",
+      "admin.latestReviews": "Latest reviews", "admin.reviewModerationDescription": "Remove reviews that violate community guidelines.",
+      "admin.reviewer": "Reviewer", "admin.review": "Review", "admin.rating": "Rating", "admin.date": "Date",
+      "admin.noReviews": "No reviews yet.", "admin.footer": "KosKu Admin · Data managed on the local server",
+      "admin.adminRole": "Admin", "admin.ownerRole": "Owner", "admin.renterRole": "Room seeker",
+      "admin.typeWomen": "Women only", "admin.typeMen": "Men only", "admin.typeMixed": "Mixed",
+      "admin.noName": "Unnamed", "admin.pending": "Pending", "admin.rejected": "Rejected", "admin.approved": "Approved",
+      "admin.approve": "Approve", "admin.reject": "Reject", "admin.delete": "Delete", "admin.tenant": "Room resident",
+      "admin.propertyRef": "Room #{id}", "admin.ratingOutOf": "Rating {rating} out of 5",
+      "admin.confirmDelete": "Are you sure you want to delete {label}? This action cannot be undone.",
+      "admin.confirmReview": "Are you sure you want to {action} this listing?", "admin.approving": "approve", "admin.rejecting": "reject",
+      "admin.deleted": "{label} deleted successfully.", "admin.deleteFailed": "Failed to delete {label}.",
+      "admin.approvedNotice": "Listing approved and now visible in the catalog.",
+      "admin.rejectedNotice": "Listing rejected and will not be shown in the catalog.",
+      "admin.reviewFailed": "Failed to {action} listing.", "admin.listingLabel": "room listing", "admin.reviewLabel": "review",
+      "admin.dashboardLoadFailed": "Could not load the dashboard. Check the server and database.",
+      "admin.signOutFailed": "Could not sign out.", "admin.member": "Admin",
+      "hero.eyebrow": "A STUDENT'S ROOM-FINDING FRIEND", "hero.titleFirst": "Find the right room,", "hero.titleSecond": "without the legwork.",
+      "hero.description": "Find a comfortable place near campus. Compare prices, amenities, and locations in one place.",
+      "hero.socialProof": "students have found their room", "hero.comfort": "A comfy place", "hero.feelsLikeHome": "that feels like home",
+      "search.location": "Where would you like to live?", "search.locationPlaceholder": "Campus or neighborhood", "search.budget": "Monthly budget",
+      "search.anyPrice": "Any price", "search.under1m": "Under Rp1 million", "search.under15m": "Under Rp1.5 million",
+      "search.under2m": "Under Rp2 million", "search.under3m": "Under Rp3 million",
+      "listing.kicker": "PICKS FOR YOU", "listing.title": "Rooms near campus", "listing.subtitle": "Find a comfortable place to start your next chapter.",
+      "listing.sort": "Sort by:", "listing.recommended": "Recommended", "listing.priceLow": "Lowest price", "listing.priceHigh": "Highest price",
+      "listing.filters": "Room type filters", "listing.all": "All rooms", "listing.womenOnly": "Women only", "listing.menOnly": "Men only",
+      "listing.mixed": "Mixed", "listing.wifi": "Wi-Fi", "listing.privateBathroom": "Private bathroom",
+      "listing.popularArea": "Popular student areas", "listing.emptyTitle": "No matching rooms yet",
+      "listing.emptyDescription": "Try changing the location or your search filters.", "listing.reset": "Clear all filters",
+      "listing.amenities": "Amenities", "listing.aboutRoom": "About this room",
+      "listing.askOwner": "Contact the room owner for more information.",
+      "listing.addFavorite": "Save to favorites", "listing.removeFavorite": "Remove from favorites",
+      "listing.loadMore": "Explore all rooms", "listing.results": "{count} rooms found",
+      "listing.savedTitle": "Your saved rooms", "listing.savedSubtitle": "All the places you marked as favorites.",
+      "listing.inArea": "Rooms in {location}", "listing.noAmenities": "Not listed",
+      "listing.distanceFallback": "Featured room", "listing.details": "View details",
+      "reviews.title": "Ratings & reviews", "reviews.property": "Room rating", "reviews.owner": "Owner rating",
+      "reviews.countOne": "{count} review", "reviews.countMany": "{count} reviews",
+      "reviews.ratingOutOf": "Rating {rating} out of 5", "reviews.writeReview": "Write a review",
+      "reviews.rateProperty": "Rate this room", "reviews.rateOwner": "Rate the owner",
+      "reviews.starLabel": "{rating} out of 5 stars", "reviews.name": "Name (optional)",
+      "reviews.namePlaceholder": "Your name", "reviews.review": "Review",
+      "reviews.reviewPlaceholder": "Share your experience with the room and its owner...",
+      "reviews.submit": "Submit review", "reviews.prototypeNote": "Reviews are stored in the local database and can be seen by other users on this server.",
+      "reviews.empty": "No reviews yet. Be the first to share your experience.",
+      "reviews.anonymous": "Room resident", "reviews.saved": "Rating and review saved.",
+      "reviews.ratingsRequired": "Choose a rating for the room and the owner.", "reviews.propertyMissing": "Room details could not be found.",
+      "owner.post": "List a Room", "owner.kicker": "HAVE A VACANT ROOM?", "owner.bannerTitle": "Find the right tenant.",
+      "owner.bannerDescription": "List your room and reach more students.", "owner.postFree": "List a room for free",
+      "owner.forOwner": "FOR ROOM OWNERS", "owner.formIntro": "Submit your room details. Listings appear after admin approval.",
+      "owner.propertyName": "Room name", "owner.propertyNameExample": "Example: Melati Women's Residence", "owner.location": "Area / location",
+      "owner.locationExample": "Example: Rawamangun", "owner.monthlyPrice": "Monthly price", "owner.propertyType": "Room type",
+      "owner.perMonth": "/ month",
+      "owner.whatsapp": "WhatsApp contact", "owner.amenities": "Amenities", "owner.commaSeparated": "(separate with commas)",
+      "owner.amenitiesExample": "Wi-Fi, AC, Private bathroom", "owner.description": "Description",
+      "owner.descriptionPlaceholder": "Tell us a little about your room...", "owner.showProperty": "List this room",
+      "owner.localStorageNote": "An admin will review the listing before it appears to room seekers.",
+      "owner.invalidPhone": "Enter a valid WhatsApp number.", "owner.added": "Room added successfully!",
+      "owner.toastUnavailable": "Browser storage is unavailable.",
+      "footer.tagline": "Find the right room, without the legwork.", "footer.copyright": "© 2025 KosKu. Made for your next chapter.",
+      "footer.auth": "© 2025 KosKu · Find the right place for you.",
+      "modal.closeDetail": "Close details", "modal.closeForm": "Close form",
+      "chat.close": "Close chat", "chat.owner": "Room owner", "chat.prototypeNotice": "Messages are saved in the local database, but are not delivered to the owner.",
+      "chat.whatsapp": "Contact via WhatsApp", "chat.selectPhoto": "Choose a photo", "chat.sendPhoto": "Send photo",
+      "chat.shareLocation": "Share location", "chat.recordVoice": "Record a voice note", "chat.writeMessage": "Write a message",
+      "chat.messagePlaceholder": "Write a message to the owner...", "chat.send": "Send", "chat.saveMessage": "Save message",
+      "chat.empty": "No messages yet. Start a conversation by asking about room availability or amenities.",
+      "chat.photoAlt": "Photo shared in chat", "chat.locationShared": "Location shared", "chat.openMaps": "Open in Google Maps",
+      "chat.start": "Chat with the owner", "chat.ownerPhoto": "Room owner's profile photo", "chat.noPhone": "The room owner has not added a phone number.",
+      "chat.saved": "Message saved in the local database, but not sent to the owner.", "chat.notSaved": "Message could not be saved to the local database.",
+      "chat.noVoiceSupport": "Voice recording is not supported by this browser.", "chat.recordingError": "Recording failed. Check your microphone and permissions.",
+      "chat.emptyAudio": "No audio was recorded.", "chat.audioTooLarge": "Voice note is too large to save. Try a shorter recording.",
+      "chat.audioSaveError": "Could not save the voice note.", "chat.audioFormatError": "This recording format cannot be saved in the browser.",
+      "chat.maxDuration": "The 60-second voice note limit has been reached.", "chat.microphoneDenied": "Microphone permission denied. Allow microphone access to record.",
+      "chat.microphoneMissing": "Microphone unavailable. Check your device and try again.",
+      "chat.photoError": "Could not process the photo.", "chat.noLocationSupport": "Location sharing is not supported by this browser.",
+      "chat.locationDenied": "Location permission denied. Allow location access to share your position.",
+      "chat.locationMissing": "Your location could not be found. Try again shortly.", "chat.locationTimeout": "Location request timed out. Try again.",
+      "chat.locationError": "Could not share your location.", "chat.phoneMissing": "The room owner has not added a phone number.",
+      "favorite.saved": "Room saved to favorites.", "favorite.removed": "Room removed from favorites.",
+      "owner.invalidPhone": "Enter a valid WhatsApp number.", "owner.added": "Room added successfully!",
+      "owner.toastUnavailable": "Browser storage is unavailable.",
+      "account.signOutError": "Could not sign out because browser storage is unavailable.",
+      "voice.recordingStatus": "Recording {time} · tap the microphone to send (max. 01:00)",
+      "auth.about": "About KosKu", "auth.loginEyebrow": "A NEW PLACE, A NEW STORY", "auth.loginTitle": "Take your next step<br>right here.",
+      "auth.loginDescription": "Save your favorite rooms and find a place that feels like home.",
+      "auth.registerEyebrow": "A STUDENT'S ROOM-FINDING FRIEND", "auth.registerTitle": "Get closer<br>to your dream room.",
+      "auth.registerDescription": "Create a KosKu account and keep your favorite room options in one place.",
+      "auth.caption": "Find the right room, without the legwork.", "auth.loginKicker": "WELCOME BACK",
+      "auth.loginHeading": "Sign in to KosKu", "auth.loginIntro": "Sign in as a room seeker or owner to continue.",
+      "auth.registerKicker": "JOIN KOSKU", "auth.registerHeading": "Create an account",
+      "auth.registerIntro": "Choose a room seeker or owner account to get started.",
+      "auth.email": "Email", "auth.password": "Password", "auth.passwordPlaceholder": "Enter your password",
+      "auth.show": "Show", "auth.hide": "Hide", "auth.showPassword": "Show password", "auth.hidePassword": "Hide password",
+      "auth.noAccount": "Don't have an account?", "auth.registerNow": "Sign up", "auth.hasAccount": "Already have an account?",
+      "auth.fullName": "Full name", "auth.namePlaceholder": "Your name", "auth.registerAs": "Register as",
+      "auth.renter": "Room seeker", "auth.owner": "Room owner", "auth.passwordMin": "At least 8 characters",
+      "auth.confirmPassword": "Confirm password", "auth.confirmPasswordPlaceholder": "Re-enter your password",
+      "auth.createAccount": "Create account", "auth.demoNote": "Accounts are stored in the local MySQL database on this computer.",
+      "auth.passwordMismatch": "Passwords do not match.",
+      "auth.invalidRole": "Choose either a room seeker or room owner account.",
+      "auth.duplicateEmail": "This email is already registered. Please sign in.",
+      "auth.storageFull": "Browser storage is full. Clear some browser data and try again.",
+      "auth.storageError": "Account creation failed because browser storage is unavailable.",
+      "auth.invalidCredentials": "Incorrect email or password.",
+      "auth.wrongPassword": "Incorrect email or password. Please check and try again.",
+      "auth.secureContext": "Accounts require a modern browser on a secure connection (HTTPS or localhost).",
+      "auth.accountDataInvalid": "Account data in this browser is invalid.",
+      "auth.loginError": "Sign-in failed because browser storage is unavailable."
+    }
+  };
+
+  const languageKey = "kosku-language";
+  const themeKey = "kosku-theme";
+  let language = localStorage.getItem(languageKey) === "en" ? "en" : "id";
+  let theme = localStorage.getItem(themeKey) === "dark" ? "dark" : "light";
+
+  function t(key, values = {}) {
+    const template = translations[language][key] || translations.id[key] || key;
+    return template.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
+  }
+
+  function applyLanguage() {
+    document.documentElement.lang = language;
+    document.querySelectorAll("[data-i18n]").forEach(element => {
+      element.innerHTML = t(element.dataset.i18n);
+    });
+    document.querySelectorAll("[data-i18n-placeholder]").forEach(element => {
+      element.placeholder = t(element.dataset.i18nPlaceholder);
+    });
+    document.querySelectorAll("[data-i18n-title]").forEach(element => {
+      element.title = t(element.dataset.i18nTitle);
+    });
+    document.querySelectorAll("[data-i18n-aria-label]").forEach(element => {
+      element.setAttribute("aria-label", t(element.dataset.i18nAriaLabel));
+    });
+    const selector = document.querySelector("#language-select");
+    if (selector) selector.value = language;
+    document.dispatchEvent(new CustomEvent("kosku:languagechange", { detail: { language } }));
+  }
+
+  function applyTheme() {
+    document.documentElement.dataset.theme = theme;
+    const button = document.querySelector("#theme-toggle");
+    if (button) {
+      button.querySelector("[aria-hidden='true']").textContent = theme === "dark" ? "☀" : "☾";
+      button.querySelector(".theme-toggle-label").textContent = t(theme === "dark" ? "settings.lightMode" : "settings.darkMode");
+      button.setAttribute("aria-label", t("settings.toggleTheme"));
+      button.setAttribute("aria-pressed", String(theme === "dark"));
+    }
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "dark" ? "#101b22" : "#f8fbfc");
+  }
+
+  document.addEventListener("DOMContentLoaded", () => {
+    applyLanguage();
+    applyTheme();
+    document.querySelector("#language-select")?.addEventListener("change", event => {
+      language = event.currentTarget.value === "en" ? "en" : "id";
+      try {
+        localStorage.setItem(languageKey, language);
+      } catch (error) {
+        console.error("Could not save language preference.", error);
+      }
+      applyLanguage();
+    });
+    document.querySelector("#theme-toggle")?.addEventListener("click", () => {
+      theme = theme === "dark" ? "light" : "dark";
+      try {
+        localStorage.setItem(themeKey, theme);
+      } catch (error) {
+        console.error("Could not save theme preference.", error);
+      }
+      applyTheme();
+    });
+  });
+
+  window.addEventListener("storage", event => {
+    if (event.key !== languageKey || (event.newValue !== "id" && event.newValue !== "en")) return;
+    if (language === event.newValue) return;
+    language = event.newValue;
+    applyLanguage();
+  });
+
+  window.koskuI18n = { t, get language() { return language; }, get theme() { return theme; } };
+})();

@@ -120,10 +120,35 @@ function public_user(array $user): array
     return [
         'id' => (int)$user['id'],
         'name' => $user['name'],
-        'email' => $user['email'],
         'role' => $user['role'],
         'createdAt' => $user['createdAt'],
     ];
+}
+
+function client_ip(): string
+{
+    $ip = $_SERVER['REMOTE_ADDR'] ?? '0.0.0.0';
+    return is_string($ip) ? substr($ip, 0, 45) : '0.0.0.0';
+}
+
+function check_auth_attempts(PDO $pdo, string $email): void
+{
+    $statement = $pdo->prepare(
+        'SELECT COUNT(*) FROM auth_attempts
+         WHERE ip_address = ? AND email = ? AND attempted_at >= DATE_SUB(NOW(), INTERVAL 15 MINUTE)'
+    );
+    $statement->execute([client_ip(), strtolower(trim($email))]);
+    if ((int)$statement->fetchColumn() >= 5) {
+        throw new ApiError(429, 'Terlalu banyak percobaan masuk. Coba lagi setelah 15 menit.');
+    }
+}
+
+function record_auth_attempt(PDO $pdo, string $email): void
+{
+    $statement = $pdo->prepare(
+        'INSERT INTO auth_attempts (ip_address, email) VALUES (?, ?)'
+    );
+    $statement->execute([client_ip(), strtolower(trim($email))]);
 }
 
 function require_admin(PDO $pdo): array
@@ -145,9 +170,13 @@ function verify_admin_csrf(array $payload): void
     }
 }
 
-function read_shared_data(PDO $pdo, string $key): array
+function read_shared_data(PDO $pdo, string $key, bool $forUpdate = false): array
 {
-    $statement = $pdo->prepare('SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?');
+    $sql = 'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?';
+    if ($forUpdate) {
+        $sql .= ' FOR UPDATE';
+    }
+    $statement = $pdo->prepare($sql);
     $statement->execute(['shared', $key]);
     $row = $statement->fetch();
     if (!$row) {
@@ -174,7 +203,7 @@ function save_owner_properties(PDO $pdo, array $payload): void
 
     $pdo->beginTransaction();
     try {
-        $existing = read_shared_data($pdo, 'kosku-properties');
+        $existing = read_shared_data($pdo, 'kosku-properties', true);
         $knownIds = [];
         foreach ($existing as $property) {
             if (is_array($property) && isset($property['id'])) {
@@ -272,14 +301,14 @@ function admin_dashboard(PDO $pdo): void
     $users = $pdo->query(
         'SELECT id, name, email, role, created_at AS createdAt FROM users ORDER BY created_at DESC, id DESC LIMIT 200'
     )->fetchAll();
-    $properties = read_shared_data($pdo, 'kosku-properties');
+    $properties = read_shared_data($pdo, 'kosku-properties', true);
     foreach ($properties as &$property) {
         if (is_array($property) && !isset($property['status'])) {
             $property['status'] = 'approved';
         }
     }
     unset($property);
-    $reviews = read_shared_data($pdo, 'kosku-reviews');
+    $reviews = read_shared_data($pdo, 'kosku-reviews', true);
     $reviewRows = [];
     foreach ($reviews as $index => $review) {
         if (!is_array($review)) {
@@ -326,7 +355,7 @@ function admin_review_property(PDO $pdo, array $payload): void
 
     $pdo->beginTransaction();
     try {
-        $properties = read_shared_data($pdo, 'kosku-properties');
+        $properties = read_shared_data($pdo, 'kosku-properties', true);
         $updated = false;
         foreach ($properties as &$property) {
             if (is_array($property) && (string)($property['id'] ?? '') === $propertyId) {
@@ -376,7 +405,7 @@ function add_review(PDO $pdo, array $payload): void
 
     $pdo->beginTransaction();
     try {
-        $properties = read_shared_data($pdo, 'kosku-properties');
+        $properties = read_shared_data($pdo, 'kosku-properties', true);
         $builtInPropertyIds = [];
         $propertyOwnerId = null;
         foreach ($properties as $property) {
@@ -399,7 +428,7 @@ function add_review(PDO $pdo, array $payload): void
             $propertyOwnerId = 'listing:' . $builtInId;
         }
 
-        $reviews = read_shared_data($pdo, 'kosku-reviews');
+        $reviews = read_shared_data($pdo, 'kosku-reviews', true);
         foreach ($reviews as $review) {
             if (is_array($review) &&
                 (string)($review['propertyId'] ?? '') === (string)$propertyId &&
@@ -440,7 +469,7 @@ function admin_delete_property(PDO $pdo, array $payload): void
 
     $pdo->beginTransaction();
     try {
-        $properties = read_shared_data($pdo, 'kosku-properties');
+        $properties = read_shared_data($pdo, 'kosku-properties', true);
         $remaining = array_values(array_filter(
             $properties,
             static fn($property): bool =>
@@ -450,7 +479,7 @@ function admin_delete_property(PDO $pdo, array $payload): void
             throw new ApiError(404, 'Listing tidak ditemukan.');
         }
         $reviews = array_values(array_filter(
-            read_shared_data($pdo, 'kosku-reviews'),
+            read_shared_data($pdo, 'kosku-reviews', true),
             static fn($review): bool =>
                 !is_array($review) || (string)($review['propertyId'] ?? '') !== (string)$propertyId
         ));
@@ -477,7 +506,7 @@ function admin_delete_review(PDO $pdo, array $payload): void
 
     $pdo->beginTransaction();
     try {
-        $reviews = read_shared_data($pdo, 'kosku-reviews');
+        $reviews = read_shared_data($pdo, 'kosku-reviews', true);
         $remaining = [];
         $deleted = false;
         foreach ($reviews as $index => $review) {
@@ -578,12 +607,27 @@ function handle_request(): void
         if ($encoded === false || strlen($encoded) > 8_000_000) {
             throw new ApiError(413, 'Data terlalu besar untuk disimpan.');
         }
+        if ($key === 'kosku-favorites' && (!is_array($value) || count($value) > 500)) {
+            throw new ApiError(413, 'Jumlah favorit terlalu banyak.');
+        }
+        if ($key === 'kosku-chats' && (!is_array($value) || strlen($encoded) > 7_500_000)) {
+            throw new ApiError(413, 'Riwayat chat terlalu besar.');
+        }
+        $owner = owner_key($pdo, $key);
+        if (str_starts_with($owner, 'client:')) {
+            $countStatement = $pdo->query(
+                "SELECT COUNT(*) FROM app_data WHERE owner_key LIKE 'client:%'"
+            );
+            if ((int)$countStatement->fetchColumn() >= 10_000) {
+                throw new ApiError(429, 'Kapasitas penyimpanan browser anonim sudah penuh.');
+            }
+        }
         $statement = $pdo->prepare(
             'INSERT INTO app_data (owner_key, data_key, value_json)
              VALUES (?, ?, ?)
              ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = CURRENT_TIMESTAMP'
         );
-        $statement->execute([owner_key($pdo, $key), $key, $encoded]);
+        $statement->execute([$owner, $key, $encoded]);
         respond(200, ['saved' => true]);
     }
 
@@ -613,6 +657,7 @@ function handle_request(): void
         $email = strtolower(trim((string)($payload['email'] ?? '')));
         $role = $payload['role'] ?? '';
         $password = $payload['password'] ?? null;
+        check_auth_attempts($pdo, $email);
         if (strlen($name) < 2 || strlen($name) > 80) {
             throw new ApiError(400, 'Nama harus berisi 2 sampai 80 karakter.');
         }
@@ -634,6 +679,7 @@ function handle_request(): void
             $statement->execute([$name, $email, $role, password_hash($password, PASSWORD_DEFAULT)]);
         } catch (PDOException $error) {
             if ($error->getCode() === '23000') {
+                record_auth_attempt($pdo, $email);
                 throw new ApiError(409, 'Email sudah terdaftar. Silakan masuk.');
             }
             throw $error;
@@ -651,11 +697,13 @@ function handle_request(): void
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || !is_string($password)) {
             throw new ApiError(400, 'Email dan kata sandi wajib diisi.');
         }
+        check_auth_attempts($pdo, $email);
         $clientId = client_id($payload);
         $statement = $pdo->prepare('SELECT id, password_hash FROM users WHERE email = ?');
         $statement->execute([$email]);
         $user = $statement->fetch();
         if (!$user || !password_verify($password, $user['password_hash'])) {
+            record_auth_attempt($pdo, $email);
             throw new ApiError(401, 'Email atau kata sandi salah.');
         }
         migrate_client_data($pdo, $clientId, (int)$user['id']);

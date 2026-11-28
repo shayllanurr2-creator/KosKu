@@ -26,3 +26,12 @@ CREATE TABLE IF NOT EXISTS app_data (
   PRIMARY KEY (owner_key, data_key),
   CONSTRAINT app_data_json_valid CHECK (JSON_VALID(value_json))
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS auth_attempts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  ip_address VARCHAR(45) NOT NULL,
+  email VARCHAR(254) NOT NULL,
+  attempted_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  INDEX auth_attempt_lookup (ip_address, email, attempted_at)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,6 +1,14 @@
 <?php
 declare(strict_types=1);
 
+$localConfig = __DIR__ . '/config.local.php';
+if (is_file($localConfig)) {
+    $config = require $localConfig;
+    if (is_array($config)) {
+        return $config;
+    }
+}
+
 return [
     'host' => getenv('KOSKU_DB_HOST') ?: '127.0.0.1',
     'port' => getenv('KOSKU_DB_PORT') ?: '3306',
