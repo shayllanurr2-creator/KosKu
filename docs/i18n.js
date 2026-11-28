@@ -78,8 +78,8 @@
       "owner.localStorageNote": "Listing akan diperiksa admin sebelum ditampilkan kepada pencari kos.",
       "owner.invalidPhone": "Masukkan nomor WhatsApp yang valid.", "owner.added": "Kos berhasil ditambahkan!",
       "owner.toastUnavailable": "Penyimpanan browser tidak tersedia.",
-      "footer.tagline": "Cari kos yang sesuai, tanpa harus keliling.", "footer.copyright": "© 2025 KosKu. Dibuat untuk perjalanan barumu.",
-      "footer.auth": "© 2025 KosKu · Temukan tempat yang tepat untukmu.",
+      "footer.tagline": "Cari kos yang sesuai, tanpa harus keliling.", "footer.copyright": "© 2026 KosKu. Dibuat untuk perjalanan barumu.",
+      "footer.auth": "© 2026 KosKu · Temukan tempat yang tepat untukmu.",
       "modal.closeDetail": "Tutup detail", "modal.closeForm": "Tutup formulir",
       "chat.close": "Tutup chat", "chat.owner": "Pemilik kos", "chat.prototypeNotice": "Pesan dikirim ke kotak pesan pemilik kos.",
       "chat.whatsapp": "Hubungi lewat WhatsApp", "chat.selectPhoto": "Pilih foto", "chat.sendPhoto": "Kirim foto",
@@ -216,8 +216,8 @@
       "owner.localStorageNote": "An admin will review the listing before it appears to room seekers.",
       "owner.invalidPhone": "Enter a valid WhatsApp number.", "owner.added": "Room added successfully!",
       "owner.toastUnavailable": "Browser storage is unavailable.",
-      "footer.tagline": "Find the right room, without the legwork.", "footer.copyright": "© 2025 KosKu. Made for your next chapter.",
-      "footer.auth": "© 2025 KosKu · Find the right place for you.",
+      "footer.tagline": "Find the right room, without the legwork.", "footer.copyright": "© 2026 KosKu. Made for your next chapter.",
+      "footer.auth": "© 2026 KosKu · Find the right place for you.",
       "modal.closeDetail": "Close details", "modal.closeForm": "Close form",
       "chat.close": "Close chat", "chat.owner": "Room owner", "chat.prototypeNotice": "Messages are sent to the room owner's inbox.",
       "chat.whatsapp": "Contact via WhatsApp", "chat.selectPhoto": "Choose a photo", "chat.sendPhoto": "Send photo",
@@ -283,7 +283,8 @@
   let theme = localStorage.getItem(themeKey) === "dark" ? "dark" : "light";
 
   function t(key, values = {}) {
-    const template = translations[language][key] || translations.id[key] || key;
+    const template = (translations[language][key] || translations.id[key] || key)
+      .replace(/©\s*\d{4}/g, `© ${new Date().getFullYear()}`);
     return template.replace(/\{(\w+)\}/g, (_, name) => String(values[name] ?? ""));
   }
 

@@ -73,9 +73,8 @@ const properties = [
   }
 ];
 
-properties.forEach((property, index) => {
+properties.forEach(property => {
   property.ownerId = `listing:${property.id}`;
-  property.contact = `62812345${String(index + 100).padStart(3, "0")}`;
 });
 
 const state = {
