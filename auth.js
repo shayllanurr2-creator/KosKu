@@ -22,11 +22,19 @@ async function requestApi(path, body) {
       },
       body: JSON.stringify({ ...body, clientId: getClientId() })
     });
-    if (!response.ok) throw new Error("KosKu PHP API tidak tersedia.");
     const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) throw new Error("KosKu PHP API tidak tersedia.");
-    return await response.json();
+    if (!contentType.includes("application/json")) {
+      throw new Error("KosKu PHP API tidak tersedia.");
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(result.error || "Permintaan ke server gagal.");
+      error.status = response.status;
+      throw error;
+    }
+    return result;
   } catch (error) {
+    if (error.status) throw error;
     if (!path.includes("api.php")) throw error;
     const action = new URL(path, window.location.href).searchParams.get("action");
     if (action === "register") {

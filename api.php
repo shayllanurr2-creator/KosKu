@@ -221,7 +221,7 @@ function save_owner_properties(PDO $pdo, array $payload): void
 
             $existing[] = [
                 'id' => $id,
-                'ownerId' => $account['email'],
+                'ownerId' => (int)$account['id'],
                 'name' => $name,
                 'location' => $location,
                 'address' => $location,
@@ -351,6 +351,84 @@ function admin_review_property(PDO $pdo, array $payload): void
     respond(200, ['updated' => true, 'status' => $status]);
 }
 
+function add_review(PDO $pdo, array $payload): void
+{
+    $account = current_user($pdo);
+    if (!$account) {
+        throw new ApiError(401, 'Masuk terlebih dahulu untuk menulis ulasan.');
+    }
+
+    $propertyId = $payload['propertyId'] ?? null;
+    $propertyRating = filter_var($payload['propertyRating'] ?? null, FILTER_VALIDATE_INT);
+    $ownerRating = filter_var($payload['ownerRating'] ?? null, FILTER_VALIDATE_INT);
+    $text = trim((string)($payload['text'] ?? ''));
+    if (!is_string($propertyId) && !is_int($propertyId)) {
+        throw new ApiError(400, 'ID listing tidak valid.');
+    }
+    if ($propertyRating === false || $ownerRating === false ||
+        $propertyRating < 1 || $propertyRating > 5 ||
+        $ownerRating < 1 || $ownerRating > 5) {
+        throw new ApiError(400, 'Rating harus bernilai 1 sampai 5.');
+    }
+    if ($text === '' || strlen($text) > 500) {
+        throw new ApiError(400, 'Ulasan harus diisi dan maksimal 500 karakter.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $properties = read_shared_data($pdo, 'kosku-properties');
+        $builtInPropertyIds = [];
+        $propertyOwnerId = null;
+        foreach ($properties as $property) {
+            if (is_array($property) && (string)($property['id'] ?? '') === (string)$propertyId) {
+                if (($property['status'] ?? 'approved') !== 'approved') {
+                    throw new ApiError(404, 'Listing belum tersedia untuk diulas.');
+                }
+                $propertyOwnerId = $property['ownerId'] ?? null;
+                break;
+            }
+        }
+        if ($propertyOwnerId === null) {
+            if (!is_string($propertyId) && !is_int($propertyId)) {
+                throw new ApiError(404, 'Listing tidak ditemukan.');
+            }
+            $builtInId = filter_var($propertyId, FILTER_VALIDATE_INT);
+            if ($builtInId === false || $builtInId < 1 || $builtInId > 12) {
+                throw new ApiError(404, 'Listing tidak ditemukan.');
+            }
+            $propertyOwnerId = 'listing:' . $builtInId;
+        }
+
+        $reviews = read_shared_data($pdo, 'kosku-reviews');
+        foreach ($reviews as $review) {
+            if (is_array($review) &&
+                (string)($review['propertyId'] ?? '') === (string)$propertyId &&
+                (int)($review['accountId'] ?? 0) === (int)$account['id']) {
+                throw new ApiError(409, 'Anda sudah mengirim ulasan untuk kos ini.');
+            }
+        }
+
+        $reviews[] = [
+            'propertyId' => (string)$propertyId,
+            'ownerId' => $propertyOwnerId,
+            'accountId' => (int)$account['id'],
+            'author' => $account['name'],
+            'propertyRating' => $propertyRating,
+            'ownerRating' => $ownerRating,
+            'text' => $text,
+            'createdAt' => gmdate('c'),
+        ];
+        save_shared_data($pdo, 'kosku-reviews', $reviews);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+    respond(201, ['saved' => true]);
+}
+
 function admin_delete_property(PDO $pdo, array $payload): void
 {
     require_admin($pdo);
@@ -457,6 +535,25 @@ function handle_request(): void
                         static fn($property): bool =>
                             is_array($property) && in_array($property['status'] ?? 'approved', ['approved'], true)
                     ));
+                    foreach ($decoded as &$property) {
+                        if (is_array($property) && isset($property['ownerId']) &&
+                            filter_var($property['ownerId'], FILTER_VALIDATE_EMAIL)) {
+                            $ownerEmail = (string)$property['ownerId'];
+                            $ownerStatement = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+                            $ownerStatement->execute([$ownerEmail]);
+                            $owner = $ownerStatement->fetch();
+                            $property['ownerId'] = $owner ? (int)$owner['id'] : null;
+                        }
+                    }
+                    unset($property);
+                }
+                if ($key === 'kosku-reviews') {
+                    foreach ($decoded as &$review) {
+                        if (is_array($review)) {
+                            unset($review['accountId']);
+                        }
+                    }
+                    unset($review);
                 }
                 $data[$key] = $decoded;
             }
@@ -473,10 +570,10 @@ function handle_request(): void
         if (!in_array($key, DATA_KEYS, true)) {
             throw new ApiError(404, 'Jenis data tidak dikenal.');
         }
-        $value = request_data();
-        if ($key === 'kosku-properties') {
-            save_owner_properties($pdo, ['properties' => $value]);
+        if (in_array($key, ['kosku-properties', 'kosku-reviews'], true)) {
+            throw new ApiError(405, 'Gunakan endpoint khusus untuk mengubah data ini.');
         }
+        $value = request_data();
         $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         if ($encoded === false || strlen($encoded) > 8_000_000) {
             throw new ApiError(413, 'Data terlalu besar untuk disimpan.');
@@ -503,6 +600,12 @@ function handle_request(): void
     }
     if ($action === 'admin-delete-review') {
         admin_delete_review($pdo, $payload);
+    }
+    if ($action === 'submit-property') {
+        save_owner_properties($pdo, ['properties' => [$payload['property'] ?? null]]);
+    }
+    if ($action === 'add-review') {
+        add_review($pdo, $payload);
     }
 
     if ($action === 'register') {

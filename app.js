@@ -88,6 +88,8 @@ const state = {
   sort: "recommended"
 };
 
+let koskuStaticMode = false;
+
 function getClientId() {
   let clientId = localStorage.getItem("kosku-client-id");
   if (!clientId) {
@@ -108,15 +110,31 @@ async function requestApi(path, options = {}) {
       },
       credentials: "same-origin"
     });
-    if (!response.ok) throw new Error("KosKu PHP API tidak tersedia.");
     const contentType = response.headers.get("content-type") || "";
-    if (!contentType.includes("application/json")) throw new Error("KosKu PHP API tidak tersedia.");
-    return await response.json();
+    if (!contentType.includes("application/json")) {
+      throw new Error("KosKu PHP API tidak tersedia.");
+    }
+    const result = await response.json();
+    if (!response.ok) {
+      const error = new Error(result.error || "Permintaan ke server gagal.");
+      error.status = response.status;
+      throw error;
+    }
+    return result;
   } catch (error) {
+    if (error.status) throw error;
     if (path.includes("api.php")) {
+      koskuStaticMode = true;
       const url = new URL(path, window.location.href);
       const action = url.searchParams.get("action");
       const key = url.searchParams.get("key");
+      if (options.method === "PUT" && key) {
+        if (key === "kosku-properties" || key === "kosku-reviews") {
+          throw new Error("Gunakan endpoint KosKu khusus untuk data ini.");
+        }
+        localStorage.setItem(key, options.body);
+        return { ok: true };
+      }
       if (action === "session") {
         return { account: JSON.parse(localStorage.getItem("kosku-static-account") || "null") };
       }
@@ -131,9 +149,39 @@ async function requestApi(path, options = {}) {
         localStorage.removeItem("kosku-static-account");
         return { ok: true };
       }
-      if (options.method === "PUT" && key) {
-        localStorage.setItem(key, options.body);
-        return { ok: true };
+      if (action === "add-review" && options.method === "POST") {
+        const body = JSON.parse(options.body || "{}");
+        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
+        if (!account) throw new Error("Masuk terlebih dahulu untuk menulis ulasan.");
+        const reviews = JSON.parse(localStorage.getItem("kosku-reviews") || "[]");
+        const propertyId = String(body.propertyId);
+        if (reviews.some(review => String(review.propertyId) === propertyId && String(review.accountId || "") === String(account.id))) {
+          throw new Error("Anda sudah mengirim ulasan untuk kos ini.");
+        }
+        reviews.push({
+          propertyId,
+          ownerId: body.ownerId || null,
+          accountId: account.id,
+          author: account.name,
+          propertyRating: body.propertyRating,
+          ownerRating: body.ownerRating,
+          text: body.text,
+          createdAt: new Date().toISOString()
+        });
+        localStorage.setItem("kosku-reviews", JSON.stringify(reviews));
+        return { saved: true };
+      }
+      if (action === "submit-property" && options.method === "POST") {
+        const body = JSON.parse(options.body || "{}");
+        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
+        if (!account || account.role !== "pemilik") throw new Error("Masuk dengan akun pemilik kos.");
+        const property = body.property;
+        property.ownerId = account.id;
+        property.status = "pending";
+        const properties = JSON.parse(localStorage.getItem("kosku-properties") || "[]");
+        properties.push(property);
+        localStorage.setItem("kosku-properties", JSON.stringify(properties));
+        return { submitted: true, status: "pending" };
       }
     }
     throw error;
@@ -183,21 +231,23 @@ async function initializeApp() {
     requestApi("api.php?action=session"),
     requestApi("api.php?action=data")
   ]);
-  for (const key of ["kosku-properties", "kosku-favorites", "kosku-reviews", "kosku-chats"]) {
-    const legacyValue = localStorage.getItem(key);
-    if (!legacyValue) continue;
-    try {
-      const legacyData = JSON.parse(legacyValue);
-      if (!Array.isArray(legacyData)) throw new Error(`Legacy ${key} data is not a list.`);
-      const mergedData = mergeLegacyData(key, stored.data[key], legacyData);
-      if (JSON.stringify(mergedData) !== JSON.stringify(stored.data[key])) {
-        if (!await saveStoredArray(key, mergedData)) continue;
-        stored.data[key] = mergedData;
+  if (!koskuStaticMode) {
+    for (const key of ["kosku-properties", "kosku-favorites", "kosku-reviews", "kosku-chats"]) {
+      const legacyValue = localStorage.getItem(key);
+      if (!legacyValue) continue;
+      try {
+        const legacyData = JSON.parse(legacyValue);
+        if (!Array.isArray(legacyData)) throw new Error(`Legacy ${key} data is not a list.`);
+        const mergedData = mergeLegacyData(key, stored.data[key], legacyData);
+        if (JSON.stringify(mergedData) !== JSON.stringify(stored.data[key])) {
+          if (!await saveStoredArray(key, mergedData)) continue;
+          stored.data[key] = mergedData;
+        }
+        localStorage.removeItem(key);
+      } catch (error) {
+        console.error(`Could not migrate ${key} from browser storage.`, error);
+        showToast("Data lama gagal dipindahkan. Data di browser tetap disimpan.");
       }
-      localStorage.removeItem(key);
-    } catch (error) {
-      console.error(`Could not migrate ${key} from browser storage.`, error);
-      showToast("Data lama gagal dipindahkan. Data di browser tetap disimpan.");
     }
   }
   state.account = session.account;
@@ -205,7 +255,7 @@ async function initializeApp() {
   state.favorites = stored.data["kosku-favorites"];
   state.reviews = stored.data["kosku-reviews"].filter(review =>
     review && (typeof review.propertyId === "string" || typeof review.propertyId === "number") &&
-    typeof review.ownerId === "string" && Number.isInteger(review.propertyRating) &&
+    (typeof review.ownerId === "string" || typeof review.ownerId === "number" || review.ownerId === null) && Number.isInteger(review.propertyRating) &&
     review.propertyRating >= 1 && review.propertyRating <= 5 && Number.isInteger(review.ownerRating) &&
     review.ownerRating >= 1 && review.ownerRating <= 5 && typeof review.text === "string" &&
     typeof review.author === "string" && typeof review.createdAt === "string" && Number.isFinite(Date.parse(review.createdAt))
@@ -700,20 +750,36 @@ document.querySelector("#detail-content").addEventListener("submit", async event
   const review = {
     propertyId: property.id,
     ownerId: getOwnerId(property),
-    author: String(formData.get("author")).trim() || account?.name || tr("reviews.anonymous"),
     propertyRating: Number(formData.get("property-rating")),
     ownerRating: Number(formData.get("owner-rating")),
-    text,
-    createdAt: new Date().toISOString()
+    text
   };
   if (!Number.isInteger(review.propertyRating) || review.propertyRating < 1 || review.propertyRating > 5 ||
       !Number.isInteger(review.ownerRating) || review.ownerRating < 1 || review.ownerRating > 5) {
     showToast(tr("reviews.ratingsRequired"));
     return;
   }
-  const updatedReviews = [...state.reviews, review];
-  if (!await saveStoredArray("kosku-reviews", updatedReviews)) return;
-  state.reviews = updatedReviews;
+  if (!account) {
+    showToast(tr("auth.loginRequired"));
+    window.location.href = "login.html";
+    return;
+  }
+  try {
+    await requestApi("api.php?action=add-review", {
+      method: "POST",
+      body: JSON.stringify(review)
+    });
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : tr("reviews.saveError"));
+    return;
+  }
+  const localReview = {
+    ...review,
+    accountId: account.id,
+    author: account.name,
+    createdAt: new Date().toISOString()
+  };
+  state.reviews = [...state.reviews, localReview];
   renderProperties();
   showDetail(property.id);
   showToast(tr("reviews.saved"));
@@ -872,7 +938,7 @@ document.querySelector("#add-property-form").addEventListener("submit", async ev
   const amenities = String(formData.get("amenities") || "").split(",").map(item => item.trim()).filter(Boolean);
   const newProperty = {
     id: `custom-${Date.now()}`,
-    ownerId: getSignedInAccount()?.email || `contact:${contact.replace(/\D/g, "")}`,
+    ownerId: getSignedInAccount()?.id || null,
     name: String(formData.get("name")).trim(),
     location: String(formData.get("location")).trim(),
     address: String(formData.get("location")).trim(),
@@ -883,8 +949,15 @@ document.querySelector("#add-property-form").addEventListener("submit", async ev
     description: String(formData.get("description") || "").trim(),
     image: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85"
   };
-  const updatedProperties = [newProperty, ...state.customProperties];
-  if (!await saveStoredArray("kosku-properties", updatedProperties)) return;
+  try {
+    await requestApi("api.php?action=submit-property", {
+      method: "POST",
+      body: JSON.stringify({ property: newProperty })
+    });
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Listing gagal dikirim.");
+    return;
+  }
   state.customProperties = [{ ...newProperty, status: "pending" }, ...state.customProperties];
   state.favoritesOnly = false;
   state.search = "";
