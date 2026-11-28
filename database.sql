@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS users (
 ALTER TABLE users
   MODIFY role ENUM('pencari', 'pemilik', 'admin') NOT NULL;
 
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMP NULL DEFAULT NULL AFTER password_hash;
+
 CREATE TABLE IF NOT EXISTS app_data (
   owner_key VARCHAR(100) NOT NULL,
   data_key VARCHAR(40) NOT NULL,
