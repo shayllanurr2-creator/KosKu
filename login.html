@@ -62,8 +62,34 @@
             <input id="login-password" name="password" type="password" placeholder="Masukkan kata sandi" data-i18n-placeholder="auth.passwordPlaceholder" autocomplete="current-password" required>
             <button class="password-toggle" type="button" data-password-toggle="login-password" aria-label="Tampilkan kata sandi" data-i18n="auth.show" data-i18n-aria-label="auth.showPassword">Lihat</button>
           </div>
+          <button class="forgot-password-link" id="forgot-password-button" type="button">Lupa kata sandi?</button>
           <button class="button button-primary auth-submit" type="submit" data-i18n="nav.login">Masuk</button>
           <p class="auth-message" id="auth-message" role="status" aria-live="polite"></p>
+        </form>
+        <form class="auth-form forgot-password-panel" id="forgot-password-form" hidden>
+          <div class="forgot-password-heading">
+            <strong>Reset kata sandi</strong>
+            <button type="button" id="forgot-password-close" aria-label="Tutup reset kata sandi">×</button>
+          </div>
+          <label for="reset-email">Email akun</label>
+          <input id="reset-email" name="email" type="email" autocomplete="email" placeholder="nama@email.com" required>
+          <button class="button button-primary auth-submit" id="request-reset-button" type="submit">Kirim permintaan reset</button>
+          <div id="reset-token-panel" hidden>
+            <label for="reset-token">Kode reset</label>
+            <input id="reset-token" name="token" type="text" maxlength="80" autocomplete="off" placeholder="Masukkan kode reset" required>
+            <label for="reset-password">Kata sandi baru</label>
+            <div class="password-field">
+              <input id="reset-password" name="password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Minimal 8 karakter" required>
+              <button class="password-toggle" type="button" data-password-toggle="reset-password" aria-label="Tampilkan kata sandi">Lihat</button>
+            </div>
+            <label for="reset-password-confirm">Konfirmasi kata sandi baru</label>
+            <div class="password-field">
+              <input id="reset-password-confirm" name="confirmPassword" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Ulangi kata sandi" required>
+              <button class="password-toggle" type="button" data-password-toggle="reset-password-confirm" aria-label="Tampilkan kata sandi">Lihat</button>
+            </div>
+            <button class="button button-primary auth-submit" id="confirm-reset-button" type="button">Simpan kata sandi baru</button>
+          </div>
+          <p class="auth-message" id="reset-message" role="status" aria-live="polite"></p>
         </form>
         <p class="auth-switch"><span data-i18n="auth.noAccount">Belum punya akun?</span> <a href="register.html" data-i18n="auth.registerNow">Daftar sekarang</a></p>
         <p class="auth-demo-note" data-i18n="auth.demoNote">Akun disimpan di database MySQL lokal pada komputer ini.</p>

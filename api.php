@@ -779,6 +779,88 @@ function send_chat_message(PDO $pdo, array $payload): void
     respond(201, ['delivered' => true]);
 }
 
+function request_password_reset(PDO $pdo, array $payload): void
+{
+    $email = strtolower(trim((string)($payload['email'] ?? '')));
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new ApiError(400, 'Alamat email tidak valid.');
+    }
+    check_auth_attempts($pdo, $email);
+    record_auth_attempt($pdo, $email);
+
+    $statement = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+    $statement->execute([$email]);
+    $user = $statement->fetch();
+
+    $token = bin2hex(random_bytes(32));
+    if ($user) {
+        $pdo->beginTransaction();
+        try {
+            $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+                ->execute([(int)$user['id']]);
+            $insert = $pdo->prepare(
+                'INSERT INTO password_resets (user_id, token_hash, expires_at)
+                 VALUES (?, ?, DATE_ADD(NOW(), INTERVAL 30 MINUTE))'
+            );
+            $insert->execute([(int)$user['id'], hash('sha256', $token)]);
+            $pdo->commit();
+        } catch (Throwable $error) {
+            if ($pdo->inTransaction()) $pdo->rollBack();
+            throw $error;
+        }
+    }
+
+    $response = ['sent' => true];
+    if ($user) {
+        $response['developmentResetToken'] = $token;
+    }
+    respond(200, $response);
+}
+
+function confirm_password_reset(PDO $pdo, array $payload): void
+{
+    $email = strtolower(trim((string)($payload['email'] ?? '')));
+    $token = trim((string)($payload['token'] ?? ''));
+    $password = $payload['password'] ?? null;
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) {
+        throw new ApiError(400, 'Alamat email tidak valid.');
+    }
+    if (!preg_match('/^[a-f0-9]{64}$/', $token)) {
+        throw new ApiError(400, 'Kode reset tidak valid.');
+    }
+    if (!is_string($password) || strlen($password) < 8 || strlen($password) > 1024) {
+        throw new ApiError(400, 'Kata sandi baru minimal 8 karakter.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $statement = $pdo->prepare(
+            'SELECT r.id, r.user_id
+             FROM password_resets r
+             JOIN users u ON u.id = r.user_id
+             WHERE u.email = ? AND r.token_hash = ? AND r.used_at IS NULL
+               AND r.expires_at >= NOW()
+             FOR UPDATE'
+        );
+        $statement->execute([$email, hash('sha256', $token)]);
+        $reset = $statement->fetch();
+        if (!$reset) {
+            throw new ApiError(400, 'Kode reset tidak valid atau sudah kedaluwarsa.');
+        }
+        $updatePassword = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
+        $updatePassword->execute([password_hash($password, PASSWORD_DEFAULT), (int)$reset['user_id']]);
+        $useToken = $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE id = ?');
+        $useToken->execute([(int)$reset['id']]);
+        $pdo->prepare('UPDATE password_resets SET used_at = NOW() WHERE user_id = ? AND used_at IS NULL')
+            ->execute([(int)$reset['user_id']]);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+    respond(200, ['reset' => true]);
+}
+
 function handle_request(): void
 {
     $pdo = database();
@@ -920,6 +1002,13 @@ function handle_request(): void
     }
     if ($action === 'account-update') {
         account_update($pdo, $payload);
+    }
+
+    if ($action === 'password-reset-request') {
+        request_password_reset($pdo, $payload);
+    }
+    if ($action === 'password-reset-confirm') {
+        confirm_password_reset($pdo, $payload);
     }
 
     if ($action === 'register') {

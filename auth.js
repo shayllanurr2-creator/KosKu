@@ -32,6 +32,39 @@ async function requestApi(path, body) {
     if (error.status) throw error;
     if (!path.includes("api.php")) throw error;
     const action = new URL(path, window.location.href).searchParams.get("action");
+    if (action === "password-reset-request") {
+      const email = String(body.email || "").trim().toLowerCase();
+      const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
+      const item = Array.isArray(accounts) ? accounts.find(account => account.email === email) : null;
+      if (!item) return { sent: true };
+      const token = Array.from(crypto.getRandomValues(new Uint8Array(32)), byte => byte.toString(16).padStart(2, "0")).join("");
+      localStorage.setItem("kosku-static-reset", JSON.stringify({ email, token, expiresAt: Date.now() + 30 * 60 * 1000 }));
+      return { sent: true, developmentResetToken: token };
+    }
+    if (action === "password-reset-confirm") {
+      const reset = JSON.parse(localStorage.getItem("kosku-static-reset") || "null");
+      const email = String(body.email || "").trim().toLowerCase();
+      if (!reset || reset.email !== email || reset.token !== body.token || reset.expiresAt < Date.now()) {
+        throw new Error("Kode reset tidak valid atau sudah kedaluwarsa.");
+      }
+      if (!body.password || body.password.length < 8) throw new Error("Kata sandi baru minimal 8 karakter.");
+      const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
+      const item = Array.isArray(accounts) ? accounts.find(account => account.email === email) : null;
+      if (!item) throw new Error("Kode reset tidak valid.");
+      const salt = crypto.getRandomValues(new Uint8Array(16));
+      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(body.password), "PBKDF2", false, ["deriveBits"]);
+      const bits = await crypto.subtle.deriveBits({
+        name: "PBKDF2",
+        salt,
+        iterations: 120000,
+        hash: "SHA-256"
+      }, key, 256);
+      item.passwordSalt = btoa(String.fromCharCode(...salt));
+      item.passwordHash = btoa(String.fromCharCode(...new Uint8Array(bits)));
+      localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
+      localStorage.removeItem("kosku-static-reset");
+      return { reset: true };
+    }
     if (action === "register") {
       const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
       if (!Array.isArray(accounts)) throw new Error(tr("auth.storageError"));
@@ -143,6 +176,81 @@ document.querySelectorAll("[data-password-toggle]").forEach(button => {
     button.setAttribute("aria-label", tr(reveal ? "auth.hidePassword" : "auth.showPassword"));
   });
 });
+
+function showResetMessage(message) {
+  const element = document.querySelector("#reset-message");
+  if (!element) return;
+  element.textContent = message;
+  element.classList.add("visible");
+}
+
+const forgotButton = document.querySelector("#forgot-password-button");
+const forgotForm = document.querySelector("#forgot-password-form");
+const forgotClose = document.querySelector("#forgot-password-close");
+
+if (forgotButton && forgotForm) {
+  forgotButton.addEventListener("click", () => {
+    forgotForm.hidden = false;
+    document.querySelector("#reset-email").focus();
+  });
+  forgotClose?.addEventListener("click", () => {
+    forgotForm.hidden = true;
+  });
+
+  forgotForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = String(forgotForm.elements.email.value).trim().toLowerCase();
+    const requestButton = document.querySelector("#request-reset-button");
+    requestButton.disabled = true;
+    try {
+      const result = await requestApi("api.php?action=password-reset-request", { email });
+      document.querySelector("#reset-token-panel").hidden = false;
+      const tokenPanel = document.querySelector("#reset-token");
+      tokenPanel.value = result.developmentResetToken || "";
+      showResetMessage(result.developmentResetToken
+        ? "Kode reset dibuat untuk akun ini. Masukkan kode dan kata sandi baru."
+        : "Jika email terdaftar, permintaan reset akan diproses.");
+    } catch (error) {
+      showResetMessage(error instanceof Error ? error.message : "Permintaan reset gagal.");
+    } finally {
+      requestButton.disabled = false;
+    }
+  });
+
+  document.querySelector("#confirm-reset-button")?.addEventListener("click", async () => {
+    const token = String(forgotForm.elements.token.value).trim();
+    const password = forgotForm.elements.password.value;
+    const confirmPassword = forgotForm.elements.confirmPassword.value;
+    if (password.length < 8) {
+      showResetMessage("Kata sandi baru minimal 8 karakter.");
+      forgotForm.elements.password.focus();
+      return;
+    }
+    if (password !== confirmPassword) {
+      showResetMessage("Konfirmasi kata sandi tidak sama.");
+      forgotForm.elements.confirmPassword.focus();
+      return;
+    }
+    const confirmButton = document.querySelector("#confirm-reset-button");
+    confirmButton.disabled = true;
+    try {
+      const email = String(forgotForm.elements.email.value).trim().toLowerCase();
+      await requestApi("api.php?action=password-reset-confirm", {
+        email,
+        token,
+        password
+      });
+      showResetMessage("Kata sandi berhasil diubah. Silakan masuk.");
+      forgotForm.reset();
+      document.querySelector("#reset-token-panel").hidden = true;
+      document.querySelector("#login-email").value = email;
+    } catch (error) {
+      showResetMessage(error instanceof Error ? error.message : "Reset kata sandi gagal.");
+    } finally {
+      confirmButton.disabled = false;
+    }
+  });
+}
 
 const registrationForm = document.querySelector("#register-form");
 if (registrationForm) {
