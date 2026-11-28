@@ -99,8 +99,15 @@ function renderUsers(users) {
     <tr>
       <td><span class="admin-primary-cell">${escapeHtml(user.name)}</span><span class="admin-secondary-cell">#${escapeHtml(user.id)}</span></td>
       <td>${escapeHtml(user.email)}</td>
-      <td><span class="admin-role-badge${user.role === "admin" ? " role-admin" : ""}">${escapeHtml(roleLabels[user.role] ? translate(roleLabels[user.role]) : user.role)}</span></td>
+      <td>
+        <select class="admin-user-role" data-user-role="${escapeHtml(user.id)}" aria-label="Peran pengguna">
+          <option value="pencari" ${user.role === "pencari" ? "selected" : ""}>Pencari</option>
+          <option value="pemilik" ${user.role === "pemilik" ? "selected" : ""}>Pemilik</option>
+          <option value="admin" ${user.role === "admin" ? "selected" : ""}>Admin</option>
+        </select>
+      </td>
       <td>${formatDate(user.createdAt)}</td>
+      <td><button class="admin-delete" type="button" data-toggle-user="${escapeHtml(user.id)}" data-blocked="${user.blockedAt ? "false" : "true"}">${user.blockedAt ? "Aktifkan" : "Blokir"}</button></td>
     </tr>
   `).join("");
   document.querySelector("#user-empty").hidden = users.length !== 0;
@@ -214,6 +221,32 @@ document.querySelector("#listing-rows").addEventListener("click", event => {
   if (!button) return;
   void deleteAdminItem("admin-delete-property", button.dataset.deleteProperty, translate("admin.listingLabel"));
 });
+
+document.querySelector("#user-rows").addEventListener("change", event => {
+  const select = event.target.closest("[data-user-role]");
+  if (!select) return;
+  void updateUser(select.dataset.userRole, { role: select.value });
+});
+
+document.querySelector("#user-rows").addEventListener("click", event => {
+  const button = event.target.closest("[data-toggle-user]");
+  if (!button) return;
+  void updateUser(button.dataset.toggleUser, { blocked: button.dataset.blocked === "true" });
+});
+
+async function updateUser(id, changes) {
+  try {
+    await requestAdminApi("admin-update-user", {
+      method: "POST",
+      headers: { "X-Kosku-CSRF": adminCsrfToken },
+      body: JSON.stringify({ id: Number(id), ...changes, csrfToken: adminCsrfToken })
+    });
+    await loadDashboard();
+    showAlert("Pengguna berhasil diperbarui.", true);
+  } catch (error) {
+    showAlert(error.message || "Pengguna gagal diperbarui.");
+  }
+}
 
 document.querySelector("#review-rows").addEventListener("click", event => {
   const button = event.target.closest("[data-delete-review]");

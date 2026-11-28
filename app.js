@@ -73,6 +73,11 @@ const properties = [
   }
 ];
 
+properties.forEach((property, index) => {
+  property.ownerId = `listing:${property.id}`;
+  property.contact = `62812345${String(index + 100).padStart(3, "0")}`;
+});
+
 const state = {
   type: "Semua",
   favoritesOnly: false,
@@ -85,7 +90,8 @@ const state = {
   budget: 0,
   wifi: false,
   bathroom: false,
-  sort: "recommended"
+  sort: "recommended",
+  visibleLimit: 6
 };
 
 let koskuStaticMode = false;
@@ -182,6 +188,47 @@ async function requestApi(path, options = {}) {
         properties.push(property);
         localStorage.setItem("kosku-properties", JSON.stringify(properties));
         return { submitted: true, status: "pending" };
+      }
+      if (action === "send-chat" && options.method === "POST") {
+        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
+        if (!account) throw new Error("Masuk terlebih dahulu untuk mengirim pesan.");
+        return { delivered: true };
+      }
+      if (action === "owner-listings") {
+        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
+        const properties = JSON.parse(localStorage.getItem("kosku-properties") || "[]");
+        if (!account || account.role !== "pemilik") throw new Error("Masuk dengan akun pemilik kos.");
+        return { properties: properties.filter(property => String(property.ownerId) === String(account.id)) };
+      }
+      if (action === "owner-inbox") {
+        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
+        if (!account || account.role !== "pemilik") throw new Error("Masuk dengan akun pemilik kos.");
+        return { messages: [] };
+      }
+      if (action === "account-update" && options.method === "POST") {
+        const body = JSON.parse(options.body || "{}");
+        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
+        if (!account) throw new Error("Masuk terlebih dahulu.");
+        account.name = body.name || account.name;
+        localStorage.setItem("kosku-static-account", JSON.stringify(account));
+        return { updated: true };
+      }
+      if (action === "owner-delete-property" && options.method === "POST") {
+        const body = JSON.parse(options.body || "{}");
+        const properties = JSON.parse(localStorage.getItem("kosku-properties") || "[]");
+        localStorage.setItem("kosku-properties", JSON.stringify(
+          properties.filter(property => String(property.id) !== String(body.id))
+        ));
+        return { deleted: true };
+      }
+      if (action === "owner-update-property" && options.method === "POST") {
+        const body = JSON.parse(options.body || "{}");
+        const properties = JSON.parse(localStorage.getItem("kosku-properties") || "[]");
+        const index = properties.findIndex(property => String(property.id) === String(body.id));
+        if (index < 0) throw new Error("Listing tidak ditemukan.");
+        properties[index] = { ...properties[index], ...body, status: "pending" };
+        localStorage.setItem("kosku-properties", JSON.stringify(properties));
+        return { updated: true, status: "pending" };
       }
     }
     throw error;
@@ -356,12 +403,15 @@ function renderProperties() {
   const visible = allProperties().filter(matchesFilters);
   if (state.sort === "price-asc") visible.sort((a, b) => a.price - b.price);
   if (state.sort === "price-desc") visible.sort((a, b) => b.price - a.price);
-  grid.innerHTML = visible.map(propertyCard).join("");
-  grid.hidden = visible.length === 0;
+  const paged = visible.slice(0, state.visibleLimit);
+  grid.innerHTML = paged.map(propertyCard).join("");
+  grid.hidden = paged.length === 0;
   emptyState.hidden = visible.length !== 0;
   resultsCount.textContent = tr("listing.results", { count: visible.length });
   favoriteCount.textContent = state.favorites.length;
-  document.querySelector("#load-more").hidden = state.favoritesOnly || visible.length === 0;
+  document.querySelector("#load-more").hidden = state.favoritesOnly || visible.length <= state.visibleLimit;
+  const chipCount = document.querySelector(".chip-count");
+  if (chipCount) chipCount.textContent = String(allProperties().length);
   listingTitle.textContent = state.favoritesOnly ? tr("listing.savedTitle") : state.search ? tr("listing.inArea", { location: state.search }) : tr("listing.title");
   listingSubtitle.textContent = state.favoritesOnly ? tr("listing.savedSubtitle") : tr("listing.subtitle");
 }
@@ -375,12 +425,14 @@ function renderAccountNavigation() {
   const loginLink = document.querySelector("#login-nav");
   const accountNav = document.querySelector("#account-nav");
   const adminNav = document.querySelector("#admin-nav");
+  const ownerListingsNav = document.querySelector("#owner-listings-nav");
   const logoutButton = document.querySelector("#logout-nav");
   const ownerActions = document.querySelectorAll("#open-add-modal, #open-add-banner");
   if (!account) {
     loginLink.hidden = false;
     accountNav.hidden = true;
     adminNav.hidden = true;
+    ownerListingsNav.hidden = true;
     logoutButton.hidden = true;
     ownerActions.forEach(button => { button.hidden = true; });
     return;
@@ -389,7 +441,24 @@ function renderAccountNavigation() {
   const accountRole = account.role === "admin" ? "Admin" : tr(account.role === "pemilik" ? "auth.owner" : "auth.renter");
   accountNav.textContent = `${account.name} · ${accountRole}`;
   accountNav.hidden = false;
+  accountNav.onclick = async () => {
+    const name = window.prompt("Nama profil", account.name);
+    if (name === null) return;
+    const password = window.prompt("Kata sandi baru (kosongkan bila tidak diganti)") || "";
+    try {
+      await requestApi("api.php?action=account-update", {
+        method: "POST",
+        body: JSON.stringify({ name: name.trim(), ...(password ? { password } : {}) })
+      });
+      state.account = { ...account, name: name.trim() };
+      renderAccountNavigation();
+      showToast("Profil berhasil diperbarui.");
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Profil gagal diperbarui.");
+    }
+  };
   adminNav.hidden = account.role !== "admin";
+  ownerListingsNav.hidden = account.role !== "pemilik";
   logoutButton.hidden = false;
   logoutButton.addEventListener("click", () => {
     requestApi("api.php?action=logout", { method: "POST", body: "{}" })
@@ -563,6 +632,19 @@ async function saveChatMessage(propertyId, message) {
     state.chatThreads.push(thread);
   }
   thread.messages.push(message);
+  if (!koskuStaticMode) {
+    try {
+      await requestApi("api.php?action=send-chat", {
+        method: "POST",
+        body: JSON.stringify({ propertyId, message })
+      });
+    } catch (error) {
+      thread.messages.pop();
+      if (createdThread) state.chatThreads.pop();
+      showToast(error instanceof Error ? error.message : "Pesan gagal dikirim.");
+      return false;
+    }
+  }
   const saved = await saveStoredArray("kosku-chats", state.chatThreads);
   if (!saved) {
     thread.messages.pop();
@@ -901,6 +983,7 @@ document.querySelector("#favorite-nav").addEventListener("click", event => {
 document.querySelector("#reset-filters").addEventListener("click", () => {
   state.type = "Semua";
   state.favoritesOnly = false;
+  state.visibleLimit = 6;
   state.search = "";
   state.budget = 0;
   state.wifi = false;
@@ -916,6 +999,7 @@ document.querySelector("#reset-filters").addEventListener("click", () => {
 
 document.querySelector("#load-more").addEventListener("click", () => {
   state.favoritesOnly = false;
+  state.visibleLimit += 6;
   document.querySelector("#favorite-nav").classList.remove("active");
   setActiveNavigation(document.querySelector('.main-nav a[href="#hasil-kos"]'));
   renderProperties();
@@ -924,6 +1008,84 @@ document.querySelector("#load-more").addEventListener("click", () => {
 
 document.querySelectorAll("#open-add-modal, #open-add-banner").forEach(button => {
   button.addEventListener("click", () => openModal("#add-modal"));
+});
+
+document.querySelector("#owner-listings-nav").addEventListener("click", async () => {
+  try {
+    const [result, inbox] = await Promise.all([
+      requestApi("api.php?action=owner-listings"),
+      requestApi("api.php?action=owner-inbox")
+    ]);
+    const content = document.querySelector("#detail-content");
+    content.innerHTML = `
+      <section class="detail-section">
+        <span class="detail-kicker">LISTING SAYA</span>
+        <h2 id="detail-title">Status listing kos</h2>
+        ${result.properties.length ? result.properties.map(property => `
+          <article style="padding:12px 0;border-bottom:1px solid #e7eceb">
+            <strong>${escapeHtml(property.name)}</strong>
+            <div>${escapeHtml(property.location)} · ${escapeHtml(property.status || "approved")}</div>
+            <button type="button" class="detail-link" data-edit-owner-property="${escapeHtml(property.id)}" data-edit-name="${escapeAttribute(property.name)}" data-edit-location="${escapeAttribute(property.location)}" data-edit-price="${escapeAttribute(property.price)}">Edit listing</button>
+            <button type="button" class="detail-link" data-delete-owner-property="${escapeHtml(property.id)}">Hapus listing</button>
+          </article>
+        `).join("") : "<p>Belum ada listing yang Anda pasang.</p>"}
+        <h3 style="margin-top:20px">Pesan penghuni</h3>
+        ${inbox.messages && inbox.messages.length ? inbox.messages.map(message => `
+          <article style="padding:10px 0;border-bottom:1px solid #e7eceb">
+            <strong>${escapeHtml(message.fromName || "Pengguna")}</strong>
+            <div>${escapeHtml(message.text || (message.type === "location" ? "Lokasi dibagikan" : message.type === "image" ? "Foto dikirim" : "Pesan media"))}</div>
+          </article>
+        `).join("") : "<p>Belum ada pesan masuk.</p>"}
+      </section>`;
+    openModal("#detail-modal");
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Listing pemilik gagal dimuat.");
+  }
+});
+
+document.querySelector("#detail-content").addEventListener("click", async event => {
+  const editButton = event.target.closest("[data-edit-owner-property]");
+  if (editButton) {
+    const name = window.prompt("Nama kos", editButton.dataset.editName);
+    if (name === null) return;
+    const location = window.prompt("Lokasi", editButton.dataset.editLocation);
+    if (location === null) return;
+    const price = window.prompt("Harga per bulan", editButton.dataset.editPrice);
+    if (price === null) return;
+    try {
+      await requestApi("api.php?action=owner-update-property", {
+        method: "POST",
+        body: JSON.stringify({
+          id: editButton.dataset.editOwnerProperty,
+          name: name.trim(),
+          location: location.trim(),
+          price: Number(price)
+        })
+      });
+      closeModal(document.querySelector("#detail-modal"));
+      showToast("Listing diperbarui dan menunggu moderasi.");
+      window.location.reload();
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : "Listing gagal diperbarui.");
+    }
+    return;
+  }
+  const deleteButton = event.target.closest("[data-delete-owner-property]");
+  if (!deleteButton || !window.confirm("Hapus listing ini?")) return;
+  try {
+    await requestApi("api.php?action=owner-delete-property", {
+      method: "POST",
+      body: JSON.stringify({ id: deleteButton.dataset.deleteOwnerProperty })
+    });
+    closeModal(document.querySelector("#detail-modal"));
+    state.customProperties = state.customProperties.filter(property =>
+      String(property.id) !== String(deleteButton.dataset.deleteOwnerProperty)
+    );
+    renderProperties();
+    showToast("Listing berhasil dihapus.");
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : "Listing gagal dihapus.");
+  }
 });
 
 document.querySelector("#add-property-form").addEventListener("submit", async event => {
@@ -936,6 +1098,20 @@ document.querySelector("#add-property-form").addEventListener("submit", async ev
     return;
   }
   const amenities = String(formData.get("amenities") || "").split(",").map(item => item.trim()).filter(Boolean);
+  let listingImage = "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85";
+  const photo = formData.get("photo");
+  if (photo instanceof File && photo.size > 0) {
+    if (photo.size > 3 * 1024 * 1024) {
+      showToast("Ukuran foto kos maksimal 3 MB.");
+      return;
+    }
+    listingImage = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onerror = () => reject(new Error("Foto kos gagal dibaca."));
+      reader.onload = () => resolve(String(reader.result));
+      reader.readAsDataURL(photo);
+    });
+  }
   const newProperty = {
     id: `custom-${Date.now()}`,
     ownerId: getSignedInAccount()?.id || null,
@@ -947,7 +1123,7 @@ document.querySelector("#add-property-form").addEventListener("submit", async ev
     amenities,
     contact,
     description: String(formData.get("description") || "").trim(),
-    image: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85"
+    image: listingImage
   };
   try {
     await requestApi("api.php?action=submit-property", {

@@ -91,7 +91,7 @@
           </div>
           <div class="admin-table-wrap">
             <table class="admin-table">
-              <thead><tr><th data-i18n="admin.name">Nama</th><th>Email</th><th data-i18n="admin.role">Peran</th><th data-i18n="admin.registrationDate">Tanggal daftar</th></tr></thead>
+              <thead><tr><th data-i18n="admin.name">Nama</th><th>Email</th><th data-i18n="admin.role">Peran</th><th data-i18n="admin.registrationDate">Tanggal daftar</th><th>Aksi</th></tr></thead>
               <tbody id="user-rows"></tbody>
             </table>
           </div>
