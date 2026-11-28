@@ -184,9 +184,13 @@ async function requestApi(path, options = {}) {
         return { submitted: true, status: "pending" };
       }
       if (action === "send-chat" && options.method === "POST") {
-        const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
-        if (!account) throw new Error("Masuk terlebih dahulu untuk mengirim pesan.");
-        return { delivered: true };
+        throw new Error("Chat dua arah memerlukan koneksi ke server KosKu.");
+      }
+      if (action === "owner-reply" && options.method === "POST") {
+        throw new Error("Balasan chat memerlukan koneksi ke server KosKu.");
+      }
+      if (action === "chat-thread") {
+        throw new Error("Riwayat chat memerlukan koneksi ke server KosKu.");
       }
       if (action === "owner-listings") {
         const account = JSON.parse(localStorage.getItem("kosku-static-account") || "null");
@@ -327,6 +331,9 @@ const favoriteCount = document.querySelector("#favorite-count");
 const toast = document.querySelector("#toast");
 let toastTimeout;
 let activeChatProperty = null;
+let activeOwnerThread = null;
+let chatRefreshTimer = null;
+let chatRefreshSequence = 0;
 let activeDetailPropertyId = null;
 let voiceRecorder = null;
 let voiceStream = null;
@@ -552,6 +559,9 @@ function showDetail(id) {
   const ownerReviews = state.reviews.filter(review => review.ownerId === getOwnerId(property));
   const ownerRating = getRatingSummary(ownerReviews, "ownerRating");
   const typeTranslation = { Putri: "listing.womenOnly", Putra: "listing.menOnly", Campur: "listing.mixed" };
+  const account = getSignedInAccount();
+  const canChat = /^\d+$/.test(String(property.ownerId ?? "")) &&
+    (!account || account.role === "pencari");
   const reviewCards = reviews.length
     ? reviews.map(review => {
       const date = new Intl.DateTimeFormat(window.koskuI18n?.language === "en" ? "en" : "id-ID", { dateStyle: "medium" }).format(new Date(review.createdAt));
@@ -587,7 +597,7 @@ function showDetail(id) {
           <p class="review-prototype-note">${escapeHtml(tr("reviews.prototypeNote"))}</p>
         </form>
       </section>
-      <button class="button contact-owner" type="button" data-chat="${escapeAttribute(property.id)}">${escapeHtml(tr("chat.start"))}</button>
+      ${canChat ? `<button class="button contact-owner" type="button" data-chat="${escapeAttribute(property.id)}">${escapeHtml(tr("chat.start"))}</button>` : ""}
     </div>`;
   openModal("#detail-modal");
 }
@@ -595,14 +605,24 @@ function showDetail(id) {
 function openChat(id) {
   const property = allProperties().find(item => String(item.id) === String(id));
   if (!property) return;
+  if (!getSignedInAccount()) {
+    showToast(tr("auth.loginRequired"));
+    window.location.href = "login.html";
+    return;
+  }
   activeChatProperty = property;
+  activeOwnerThread = null;
+  chatRefreshSequence++;
   document.querySelector("#chat-title").textContent = tr("chat.owner");
   document.querySelector("#chat-property-name").textContent = property.name;
   const contact = property.contact ? property.contact.replace(/\D/g, "").replace(/^0/, "62") : "";
   const whatsappLink = document.querySelector("#chat-whatsapp");
   const callLink = document.querySelector("#chat-call");
   document.querySelector(".chat-avatar").alt = tr("chat.ownerPhoto");
+  callLink.hidden = false;
   whatsappLink.hidden = !contact;
+  document.querySelector("#chat-input").placeholder = tr("chat.messagePlaceholder");
+  document.querySelector(".chat-notice").textContent = tr("chat.prototypeNotice");
   if (contact) {
     const message = `Halo, saya tertarik dengan ${property.name}. Apakah masih tersedia?`;
     whatsappLink.href = `https://wa.me/${escapeAttribute(contact)}?text=${encodeURIComponent(message)}`;
@@ -621,12 +641,93 @@ function openChat(id) {
   closeModal(document.querySelector("#detail-modal"));
   openModal("#chat-modal");
   document.querySelector("#chat-input").focus();
+  void refreshChatThread();
+  startChatPolling();
+}
+
+function openOwnerChat(thread) {
+  const property = allProperties().find(item => String(item.id) === String(thread.propertyId));
+  if (!property) {
+    showToast("Listing percakapan tidak ditemukan.");
+    return;
+  }
+  activeChatProperty = property;
+  activeOwnerThread = {
+    propertyId: thread.propertyId,
+    recipientId: thread.participantId,
+    participantName: thread.participantName,
+    messages: []
+  };
+  chatRefreshSequence++;
+  document.querySelector("#chat-title").textContent = thread.participantName || "Pencari kos";
+  document.querySelector("#chat-property-name").textContent = property.name;
+  document.querySelector(".chat-avatar").alt = tr("chat.seeker");
+  document.querySelector("#chat-whatsapp").hidden = true;
+  document.querySelector("#chat-call").hidden = true;
+  document.querySelector("#chat-input").placeholder = tr("chat.replyPlaceholder");
+  document.querySelector(".chat-notice").textContent = tr("chat.replyNotice");
+  renderChatMessages();
+  closeModal(document.querySelector("#detail-modal"));
+  openModal("#chat-modal");
+  document.querySelector("#chat-input").focus();
+  void refreshChatThread();
+  startChatPolling();
+}
+
+function stopChatPolling() {
+  if (chatRefreshTimer !== null) {
+    window.clearInterval(chatRefreshTimer);
+    chatRefreshTimer = null;
+  }
+}
+
+function startChatPolling() {
+  stopChatPolling();
+  if (koskuStaticMode) return;
+  chatRefreshTimer = window.setInterval(() => {
+    if (!document.querySelector("#chat-modal").hidden) void refreshChatThread();
+  }, 5_000);
+}
+
+async function refreshChatThread() {
+  if (!activeChatProperty || !getSignedInAccount() || koskuStaticMode) return;
+  const refreshSequence = ++chatRefreshSequence;
+  const propertyId = String(activeChatProperty.id);
+  const ownerThread = activeOwnerThread;
+  const params = new URLSearchParams({
+    propertyId
+  });
+  if (ownerThread) params.set("recipientId", String(ownerThread.recipientId));
+  try {
+    const result = await requestApi(`api.php?action=chat-thread&${params}`);
+    if (refreshSequence !== chatRefreshSequence ||
+        String(activeChatProperty?.id) !== propertyId || activeOwnerThread !== ownerThread) return;
+    const messages = Array.isArray(result.messages) ? result.messages : [];
+    if (ownerThread) {
+      ownerThread.messages = messages;
+    } else {
+      let thread = state.chatThreads.find(item => String(item.propertyId) === propertyId);
+      if (!thread) {
+        thread = { propertyId, messages: [] };
+        state.chatThreads.push(thread);
+      }
+      thread.messages = messages;
+    }
+    renderChatMessages();
+  } catch (error) {
+    if (refreshSequence !== chatRefreshSequence ||
+        String(activeChatProperty?.id) !== propertyId || activeOwnerThread !== ownerThread) return;
+    stopChatPolling();
+    console.error("Could not refresh chat conversation.", error);
+    showToast(error instanceof Error ? error.message : "Percakapan gagal diperbarui.");
+  }
 }
 
 function renderChatMessages() {
   const messagesContainer = document.querySelector("#chat-messages");
   const thread = state.chatThreads.find(item => String(item.propertyId) === String(activeChatProperty.id));
-  const messages = thread ? thread.messages.filter(message =>
+  const sourceMessages = activeOwnerThread ? activeOwnerThread.messages : thread?.messages;
+  const messages = Array.isArray(sourceMessages) ? sourceMessages.filter(message =>
     message && typeof message.sentAt === "string" && (
       typeof message.text === "string" ||
       (message.type === "image" && typeof message.image === "string" && /^data:image\/(?:jpeg|png|webp);base64,/.test(message.image)) ||
@@ -635,7 +736,12 @@ function renderChatMessages() {
     )
   ) : [];
   messagesContainer.innerHTML = messages.length
-    ? messages.map(message => `<article class="chat-bubble chat-bubble-sent">
+    ? messages.map(message => {
+      const currentAccount = getSignedInAccount();
+      const isSent = message.senderId === undefined
+        ? !activeOwnerThread
+        : String(message.senderId) === String(currentAccount?.id);
+      return `<article class="chat-bubble ${isSent ? "chat-bubble-sent" : "chat-bubble-received"}">
         ${message.type === "image"
           ? `<img class="chat-photo" src="${escapeAttribute(message.image)}" alt="${escapeAttribute(tr("chat.photoAlt"))}">`
           : message.type === "location"
@@ -644,40 +750,64 @@ function renderChatMessages() {
               ? `<audio class="chat-audio" controls preload="metadata" src="${escapeAttribute(message.audio)}">Browser tidak mendukung pemutar audio.</audio>`
             : `<p>${escapeHtml(message.text)}</p>`}
         <time datetime="${escapeAttribute(message.sentAt)}">${escapeHtml(new Intl.DateTimeFormat("id-ID", { hour: "2-digit", minute: "2-digit" }).format(new Date(message.sentAt)))}</time>
-      </article>`).join("")
+      </article>`;
+    }).join("")
     : `<p class="chat-empty">${escapeHtml(tr("chat.empty"))}</p>`;
   messagesContainer.scrollTop = messagesContainer.scrollHeight;
 }
 
 async function saveChatMessage(propertyId, message) {
+  if (koskuStaticMode) {
+    showToast(tr("chat.requiresServer"));
+    return false;
+  }
+  if (activeOwnerThread) {
+    const ownerThread = activeOwnerThread;
+    try {
+      const result = await requestApi("api.php?action=owner-reply", {
+        method: "POST",
+        body: JSON.stringify({
+          propertyId,
+          recipientId: ownerThread.recipientId,
+          message
+        })
+      });
+      chatRefreshSequence++;
+      if (activeOwnerThread === ownerThread &&
+          String(activeChatProperty?.id) === String(propertyId)) {
+        ownerThread.messages.push(result.message);
+        renderChatMessages();
+      }
+      showToast(tr("chat.sent"));
+      return true;
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : tr("chat.notSaved"));
+      return false;
+    }
+  }
   let thread = state.chatThreads.find(item => String(item.propertyId) === String(propertyId));
   const createdThread = !thread;
   if (!thread) {
     thread = { propertyId, messages: [] };
     state.chatThreads.push(thread);
   }
+  message = { ...message, senderId: getSignedInAccount()?.id };
   thread.messages.push(message);
-  if (!koskuStaticMode) {
-    try {
-      await requestApi("api.php?action=send-chat", {
-        method: "POST",
-        body: JSON.stringify({ propertyId, message })
-      });
-    } catch (error) {
-      thread.messages.pop();
-      if (createdThread) state.chatThreads.pop();
-      showToast(error instanceof Error ? error.message : "Pesan gagal dikirim.");
-      return false;
-    }
-  }
-  const saved = await saveStoredArray("kosku-chats", state.chatThreads);
-  if (!saved) {
+  try {
+    const result = await requestApi("api.php?action=send-chat", {
+      method: "POST",
+      body: JSON.stringify({ propertyId, message })
+    });
+    chatRefreshSequence++;
+    thread.messages[thread.messages.length - 1] = result.message || message;
+  } catch (error) {
     thread.messages.pop();
     if (createdThread) state.chatThreads.pop();
+    showToast(error instanceof Error ? error.message : "Pesan gagal dikirim.");
     return false;
   }
   if (activeChatProperty && String(activeChatProperty.id) === String(propertyId)) renderChatMessages();
-  showToast("Pesan tersimpan di database lokal.");
+  showToast(tr("chat.sent"));
   return true;
 }
 
@@ -782,6 +912,10 @@ async function startVoiceRecording() {
           showToast("Format rekaman ini tidak dapat disimpan di browser.");
           return;
         }
+        if (String(reader.result).length > 900_000) {
+          showToast("Voice note terlalu besar untuk dikirim. Coba rekam lebih singkat.");
+          return;
+        }
         void saveChatMessage(propertyId, { type: "audio", audio: reader.result, sentAt: new Date().toISOString() });
       };
       reader.readAsDataURL(audioBlob);
@@ -818,6 +952,7 @@ function openModal(selector) {
 
 function closeModal(modal) {
   if (modal.id === "chat-modal" && voiceRecorder?.state === "recording") finishVoiceRecording(false);
+  if (modal.id === "chat-modal") stopChatPolling();
   modal.hidden = true;
   if (document.querySelector(".modal-backdrop:not([hidden])") === null) document.body.classList.remove("modal-open");
 }
@@ -1041,6 +1176,7 @@ document.querySelector("#owner-listings-nav").addEventListener("click", async ()
       requestApi("api.php?action=owner-listings"),
       requestApi("api.php?action=owner-inbox")
     ]);
+    const inboxThreads = Array.isArray(inbox.threads) ? inbox.threads : [];
     const content = document.querySelector("#detail-content");
     content.innerHTML = `
       <section class="detail-section">
@@ -1055,10 +1191,13 @@ document.querySelector("#owner-listings-nav").addEventListener("click", async ()
           </article>
         `).join("") : "<p>Belum ada listing yang Anda pasang.</p>"}
         <h3 style="margin-top:20px">Pesan penghuni</h3>
-        ${inbox.messages && inbox.messages.length ? inbox.messages.map(message => `
+        ${inboxThreads.length ? inboxThreads.map(thread => `
           <article style="padding:10px 0;border-bottom:1px solid #e7eceb">
-            <strong>${escapeHtml(message.fromName || "Pengguna")}</strong>
-            <div>${escapeHtml(message.text || (message.type === "location" ? "Lokasi dibagikan" : message.type === "image" ? "Foto dikirim" : "Pesan media"))}</div>
+            <strong>${escapeHtml(thread.participantName || "Pengguna")}</strong>
+            <div>${escapeHtml(thread.propertyName || "Listing kos")}</div>
+            <div>${escapeHtml(thread.preview || "Pesan baru")}</div>
+            <small>${Number(thread.messageCount) || 0} pesan</small>
+            <button type="button" class="detail-link" data-owner-chat-property="${escapeAttribute(thread.propertyId)}" data-owner-chat-recipient="${escapeAttribute(thread.participantId)}" data-owner-chat-name="${escapeAttribute(thread.participantName || "Pengguna")}">Buka percakapan / balas</button>
           </article>
         `).join("") : "<p>Belum ada pesan masuk.</p>"}
       </section>`;
@@ -1069,6 +1208,15 @@ document.querySelector("#owner-listings-nav").addEventListener("click", async ()
 });
 
 document.querySelector("#detail-content").addEventListener("click", async event => {
+  const ownerChatButton = event.target.closest("[data-owner-chat-property]");
+  if (ownerChatButton) {
+    openOwnerChat({
+      propertyId: ownerChatButton.dataset.ownerChatProperty,
+      participantId: Number(ownerChatButton.dataset.ownerChatRecipient),
+      participantName: ownerChatButton.dataset.ownerChatName
+    });
+    return;
+  }
   const editButton = event.target.closest("[data-edit-owner-property]");
   if (editButton) {
     const name = window.prompt("Nama kos", editButton.dataset.editName);

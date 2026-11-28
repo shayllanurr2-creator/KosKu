@@ -540,19 +540,155 @@ function admin_delete_review(PDO $pdo, array $payload): void
     respond(200, ['deleted' => true]);
 }
 
+function append_owner_thread_summary(array &$threads, array $message, array $propertyNames): void
+{
+    $propertyId = (string)($message['propertyId'] ?? '');
+    $participantId = (string)($message['fromAccountId'] ?? $message['senderId'] ?? '');
+    if ($propertyId === '' || filter_var($participantId, FILTER_VALIDATE_INT) === false) {
+        return;
+    }
+    $threadKey = $propertyId . ':' . $participantId;
+    $preview = match ($message['type'] ?? 'text') {
+        'image' => 'Foto dikirim',
+        'audio' => 'Voice note dikirim',
+        'location' => 'Lokasi dibagikan',
+        default => mb_substr((string)($message['text'] ?? ''), 0, 120),
+    };
+    if (!isset($threads[$threadKey])) {
+        $threads[$threadKey] = [
+            'propertyId' => $propertyId,
+            'propertyName' => $propertyNames[$propertyId] ?? 'Listing kos',
+            'participantId' => (int)$participantId,
+            'participantName' => (string)($message['fromName'] ?? 'Pengguna'),
+            'preview' => $preview,
+            'type' => (string)($message['type'] ?? 'text'),
+            'sentAt' => (string)($message['sentAt'] ?? ''),
+            'messageCount' => 0,
+        ];
+    }
+    $threads[$threadKey]['preview'] = $preview;
+    $threads[$threadKey]['type'] = (string)($message['type'] ?? 'text');
+    $threads[$threadKey]['sentAt'] = (string)($message['sentAt'] ?? '');
+    $threads[$threadKey]['messageCount']++;
+}
+
 function owner_inbox(PDO $pdo): void
 {
     $account = current_user($pdo);
     if (!$account || $account['role'] !== 'pemilik') {
         throw new ApiError(403, 'Masuk dengan akun pemilik kos.');
     }
+    $propertyNames = [];
+    foreach (read_shared_data($pdo, 'kosku-properties') as $property) {
+        if (is_array($property) && isset($property['id'])) {
+            $propertyNames[(string)$property['id']] = (string)($property['name'] ?? 'Listing kos');
+        }
+    }
+    $threads = [];
+    $canonicalConversations = [];
+    $threadRows = $pdo->prepare(
+        'SELECT value_json FROM app_data WHERE owner_key LIKE ? AND data_key = ?'
+    );
+    $threadRows->execute(['thread:' . $account['id'] . ':%', 'kosku-thread']);
+    while ($row = $threadRows->fetch()) {
+        $messages = json_decode($row['value_json'], true);
+        foreach (is_array($messages) ? $messages : [] as $message) {
+            if (!is_array($message)) continue;
+            $conversationKey = (string)($message['propertyId'] ?? '') . ':' .
+                (string)($message['fromAccountId'] ?? $message['senderId'] ?? '');
+            $canonicalConversations[$conversationKey] = true;
+            append_owner_thread_summary($threads, $message, $propertyNames);
+        }
+    }
+
     $statement = $pdo->prepare(
         'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?'
     );
     $statement->execute(['chat:' . $account['id'], 'kosku-inbox']);
     $row = $statement->fetch();
-    $messages = $row ? json_decode($row['value_json'], true) : [];
-    respond(200, ['messages' => is_array($messages) ? array_slice(array_reverse($messages), 0, 200) : []]);
+    $legacyMessages = $row ? json_decode($row['value_json'], true) : [];
+    foreach (is_array($legacyMessages) ? $legacyMessages : [] as $message) {
+        if (!is_array($message)) continue;
+        $conversationKey = (string)($message['propertyId'] ?? '') . ':' .
+            (string)($message['fromAccountId'] ?? $message['senderId'] ?? '');
+        if (!isset($canonicalConversations[$conversationKey])) {
+            append_owner_thread_summary($threads, $message, $propertyNames);
+        }
+    }
+    $threads = array_values($threads);
+    usort($threads, static function (array $a, array $b): int {
+        return (strtotime($b['sentAt']) ?: 0) <=> (strtotime($a['sentAt']) ?: 0);
+    });
+    respond(200, ['threads' => array_slice($threads, 0, 200)]);
+}
+
+function get_chat_thread(PDO $pdo): void
+{
+    $account = current_user($pdo);
+    if (!$account) {
+        throw new ApiError(401, 'Masuk terlebih dahulu untuk membuka percakapan.');
+    }
+    $propertyId = (string)($_GET['propertyId'] ?? '');
+    if ($propertyId === '') {
+        throw new ApiError(400, 'Listing percakapan tidak valid.');
+    }
+    $properties = read_shared_data($pdo, 'kosku-properties');
+    $property = null;
+    foreach ($properties as $item) {
+        if (is_array($item) && (string)($item['id'] ?? '') === $propertyId) {
+            $property = $item;
+            break;
+        }
+    }
+    if (!$property || !is_numeric($property['ownerId'] ?? null)) {
+        throw new ApiError(404, 'Percakapan untuk listing ini tidak tersedia.');
+    }
+
+    if ($account['role'] === 'pemilik') {
+        $recipientId = filter_var($_GET['recipientId'] ?? null, FILTER_VALIDATE_INT);
+        if ($recipientId === false || $recipientId < 1 ||
+            (string)($property['ownerId'] ?? '') !== (string)$account['id']) {
+            throw new ApiError(403, 'Anda tidak memiliki akses ke percakapan listing ini.');
+        }
+        $threadOwnerId = (int)$account['id'];
+        $participantId = (int)$recipientId;
+    } elseif ($account['role'] === 'pencari') {
+        $threadOwnerId = (int)$property['ownerId'];
+        $participantId = (int)$account['id'];
+    } else {
+        throw new ApiError(403, 'Akun ini tidak dapat membuka percakapan.');
+    }
+
+    $threadKey = chat_thread_key($threadOwnerId, $propertyId, $participantId);
+    $statement = $pdo->prepare(
+        'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?'
+    );
+    $statement->execute([$threadKey, 'kosku-thread']);
+    $row = $statement->fetch();
+    if ($row) {
+        $messages = json_decode($row['value_json'], true);
+        if (!is_array($messages)) {
+            throw new RuntimeException('Invalid chat thread data.');
+        }
+        respond(200, ['messages' => $messages]);
+    }
+    $messages = legacy_owner_thread_messages($pdo, $threadOwnerId, $propertyId, $participantId);
+    if (!$messages && $account['role'] === 'pencari') {
+        $statement = $pdo->prepare(
+            'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?'
+        );
+        $statement->execute(['user:' . $account['id'], 'kosku-chats']);
+        $row = $statement->fetch();
+        $stored = $row ? json_decode($row['value_json'], true) : [];
+        foreach (is_array($stored) ? $stored : [] as $thread) {
+            if (is_array($thread) && (string)($thread['propertyId'] ?? '') === $propertyId &&
+                is_array($thread['messages'] ?? null)) {
+                $messages = $thread['messages'];
+                break;
+            }
+        }
+    }
+    respond(200, ['messages' => $messages]);
 }
 
 function owner_listings(PDO $pdo): void
@@ -735,54 +871,247 @@ function send_chat_message(PDO $pdo, array $payload): void
     if (!$account) {
         throw new ApiError(401, 'Masuk terlebih dahulu untuk mengirim pesan.');
     }
+    if ($account['role'] !== 'pencari') {
+        throw new ApiError(403, 'Akun pemilik membalas pesan dari kotak masuk.');
+    }
     $propertyId = (string)($payload['propertyId'] ?? '');
     $message = $payload['message'] ?? null;
     if ($propertyId === '' || !is_array($message)) {
         throw new ApiError(400, 'Pesan atau listing tidak valid.');
     }
+    $message = validate_chat_message($message);
     $messageJson = json_encode($message, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
     if ($messageJson === false || strlen($messageJson) > 1_000_000) {
         throw new ApiError(413, 'Pesan terlalu besar.');
     }
     $properties = read_shared_data($pdo, 'kosku-properties');
     $ownerId = null;
+    $propertyIsPublic = false;
     foreach ($properties as $property) {
         if (is_array($property) && (string)($property['id'] ?? '') === $propertyId) {
             $ownerId = $property['ownerId'] ?? null;
+            $propertyIsPublic = in_array($property['status'] ?? 'approved', ['approved'], true);
             break;
         }
     }
-    if (!is_numeric($ownerId)) {
+    if (!is_numeric($ownerId) || !$propertyIsPublic) {
         throw new ApiError(404, 'Pesan belum bisa dikirim ke listing ini.');
     }
-    $key = 'chat:' . $ownerId;
     $pdo->beginTransaction();
     try {
-        $statement = $pdo->prepare(
-            'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ? FOR UPDATE'
+        [$threadKey, $threadMessages] = lock_chat_thread(
+            $pdo,
+            (int)$ownerId,
+            $propertyId,
+            (int)$account['id']
         );
-        $statement->execute([$key, 'kosku-inbox']);
-        $row = $statement->fetch();
-        $inbox = $row ? json_decode($row['value_json'], true) : [];
-        if (!is_array($inbox)) $inbox = [];
-        $message = [...$message, 'fromAccountId' => (int)$account['id'], 'fromName' => $account['name'], 'propertyId' => $propertyId];
-        $inbox[] = $message;
-        if (strlen(json_encode($inbox, JSON_UNESCAPED_SLASHES) ?: '') > 8_000_000) {
-            throw new ApiError(413, 'Kotak pesan pemilik sudah penuh.');
-        }
-        $encoded = json_encode($inbox, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-        $save = $pdo->prepare(
-            'INSERT INTO app_data (owner_key, data_key, value_json)
-             VALUES (?, ?, ?)
-             ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = CURRENT_TIMESTAMP'
-        );
-        $save->execute([$key, 'kosku-inbox', $encoded]);
+        $deliveredMessage = [
+            ...$message,
+            'id' => bin2hex(random_bytes(12)),
+            'senderId' => (int)$account['id'],
+            'senderName' => $account['name'],
+            'fromAccountId' => (int)$account['id'],
+            'fromName' => $account['name'],
+            'recipientId' => (int)$ownerId,
+            'propertyId' => $propertyId,
+        ];
+        $threadMessages[] = $deliveredMessage;
+        save_chat_thread($pdo, $threadKey, $threadMessages);
         $pdo->commit();
     } catch (Throwable $error) {
         if ($pdo->inTransaction()) $pdo->rollBack();
         throw $error;
     }
-    respond(201, ['delivered' => true]);
+    respond(201, ['delivered' => true, 'message' => $deliveredMessage]);
+}
+
+function validate_chat_message(array $message): array
+{
+    $type = $message['type'] ?? 'text';
+    $sentAt = gmdate('c');
+    if ($type === 'text') {
+        $text = $message['text'] ?? null;
+        if (!is_string($text)) {
+            throw new ApiError(400, 'Pesan teks tidak valid.');
+        }
+        $text = trim($text);
+        if ($text === '' || mb_strlen($text) > 1_000) {
+            throw new ApiError(400, 'Pesan teks harus diisi dan maksimal 1.000 karakter.');
+        }
+        return ['type' => 'text', 'text' => $text, 'sentAt' => $sentAt];
+    }
+    if ($type === 'image') {
+        $image = $message['image'] ?? '';
+        if (!is_string($image) || !preg_match('/^data:image\/(?:jpeg|png|webp);base64,[A-Za-z0-9+\/=]+$/', $image) || strlen($image) > 900_000) {
+            throw new ApiError(400, 'Foto tidak valid atau terlalu besar.');
+        }
+        return ['type' => 'image', 'image' => $image, 'sentAt' => $sentAt];
+    }
+    if ($type === 'audio') {
+        $audio = $message['audio'] ?? '';
+        if (!is_string($audio) || !preg_match('/^data:audio\/(?:webm|ogg|mp4|mpeg);base64,[A-Za-z0-9+\/=]+$/', $audio) || strlen($audio) > 900_000) {
+            throw new ApiError(400, 'Voice note tidak valid atau terlalu besar.');
+        }
+        return ['type' => 'audio', 'audio' => $audio, 'sentAt' => $sentAt];
+    }
+    if ($type === 'location') {
+        $latitude = $message['latitude'] ?? null;
+        $longitude = $message['longitude'] ?? null;
+        if (!is_numeric($latitude) || !is_numeric($longitude) ||
+            !is_finite((float)$latitude) || !is_finite((float)$longitude) ||
+            (float)$latitude < -90 || (float)$latitude > 90 ||
+            (float)$longitude < -180 || (float)$longitude > 180) {
+            throw new ApiError(400, 'Lokasi tidak valid.');
+        }
+        return [
+            'type' => 'location',
+            'latitude' => (float)$latitude,
+            'longitude' => (float)$longitude,
+            'sentAt' => $sentAt,
+        ];
+    }
+    throw new ApiError(400, 'Jenis pesan tidak didukung.');
+}
+
+function save_app_data(PDO $pdo, string $ownerKey, string $dataKey, array $value): void
+{
+    $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($encoded === false) {
+        throw new RuntimeException('Could not encode application data.');
+    }
+    $statement = $pdo->prepare(
+        'INSERT INTO app_data (owner_key, data_key, value_json)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = CURRENT_TIMESTAMP'
+    );
+    $statement->execute([$ownerKey, $dataKey, $encoded]);
+}
+
+function chat_thread_key(int $ownerId, string $propertyId, int $seekerId): string
+{
+    return 'thread:' . $ownerId . ':' . substr(hash('sha256', $propertyId), 0, 32) . ':' . $seekerId;
+}
+
+function legacy_owner_thread_messages(PDO $pdo, int $ownerId, string $propertyId, int $seekerId): array
+{
+    $statement = $pdo->prepare(
+        'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?'
+    );
+    $statement->execute(['chat:' . $ownerId, 'kosku-inbox']);
+    $row = $statement->fetch();
+    $inbox = $row ? json_decode($row['value_json'], true) : [];
+    $messages = [];
+    foreach (is_array($inbox) ? $inbox : [] as $message) {
+        if (is_array($message) &&
+            (string)($message['propertyId'] ?? '') === $propertyId &&
+            (string)($message['fromAccountId'] ?? $message['senderId'] ?? '') === (string)$seekerId) {
+            $messages[] = $message;
+        }
+    }
+    return $messages;
+}
+
+function lock_chat_thread(PDO $pdo, int $ownerId, string $propertyId, int $seekerId): array
+{
+    $threadKey = chat_thread_key($ownerId, $propertyId, $seekerId);
+    $insert = $pdo->prepare(
+        'INSERT IGNORE INTO app_data (owner_key, data_key, value_json) VALUES (?, ?, ?)'
+    );
+    $insert->execute([$threadKey, 'kosku-thread', '[]']);
+    $created = $insert->rowCount() > 0;
+    $statement = $pdo->prepare(
+        'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ? FOR UPDATE'
+    );
+    $statement->execute([$threadKey, 'kosku-thread']);
+    $row = $statement->fetch();
+    $messages = $created ? legacy_owner_thread_messages($pdo, $ownerId, $propertyId, $seekerId)
+        : ($row ? json_decode($row['value_json'], true) : []);
+    if (!is_array($messages)) {
+        throw new RuntimeException('Invalid chat thread data.');
+    }
+    return [$threadKey, $messages];
+}
+
+function save_chat_thread(PDO $pdo, string $threadKey, array $messages): void
+{
+    $encoded = json_encode($messages, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($encoded === false || strlen($encoded) > 7_500_000) {
+        throw new ApiError(413, 'Percakapan terlalu besar.');
+    }
+    save_app_data($pdo, $threadKey, 'kosku-thread', $messages);
+}
+
+function owner_reply(PDO $pdo, array $payload): void
+{
+    $account = current_user($pdo);
+    if (!$account || $account['role'] !== 'pemilik') {
+        throw new ApiError(403, 'Masuk dengan akun pemilik kos untuk membalas pesan.');
+    }
+    $propertyId = (string)($payload['propertyId'] ?? '');
+    $recipientId = filter_var($payload['recipientId'] ?? null, FILTER_VALIDATE_INT);
+    $message = $payload['message'] ?? null;
+    if ($propertyId === '' || $recipientId === false || $recipientId < 1 || !is_array($message)) {
+        throw new ApiError(400, 'Percakapan atau pesan tidak valid.');
+    }
+    $message = validate_chat_message($message);
+    $properties = read_shared_data($pdo, 'kosku-properties');
+    $ownsProperty = false;
+    foreach ($properties as $property) {
+        if (is_array($property) && (string)($property['id'] ?? '') === $propertyId &&
+            (string)($property['ownerId'] ?? '') === (string)$account['id']) {
+            $ownsProperty = true;
+            break;
+        }
+    }
+    if (!$ownsProperty) {
+        throw new ApiError(403, 'Anda tidak memiliki akses ke percakapan listing ini.');
+    }
+    $recipientStatement = $pdo->prepare('SELECT id, name FROM users WHERE id = ? AND role = ?');
+    $recipientStatement->execute([$recipientId, 'pencari']);
+    $recipient = $recipientStatement->fetch();
+    if (!$recipient) {
+        throw new ApiError(404, 'Akun pencari tidak ditemukan.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        [$threadKey, $threadMessages] = lock_chat_thread(
+            $pdo,
+            (int)$account['id'],
+            $propertyId,
+            (int)$recipientId
+        );
+        $hasConversation = false;
+        foreach ($threadMessages as $existingMessage) {
+            if (is_array($existingMessage) &&
+                (string)($existingMessage['propertyId'] ?? '') === $propertyId &&
+                (string)($existingMessage['fromAccountId'] ?? $existingMessage['senderId'] ?? '') === (string)$recipientId) {
+                $hasConversation = true;
+                break;
+            }
+        }
+        if (!$hasConversation) {
+            throw new ApiError(404, 'Percakapan tidak ditemukan.');
+        }
+
+        $reply = [
+            ...$message,
+            'id' => bin2hex(random_bytes(12)),
+            'senderId' => (int)$account['id'],
+            'senderName' => $account['name'],
+            'fromAccountId' => (int)$recipientId,
+            'fromName' => $recipient['name'],
+            'recipientId' => (int)$recipientId,
+            'propertyId' => $propertyId,
+        ];
+        $threadMessages[] = $reply;
+        save_chat_thread($pdo, $threadKey, $threadMessages);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+    respond(201, ['delivered' => true, 'message' => $reply]);
 }
 
 function request_password_reset(PDO $pdo, array $payload): void
@@ -907,6 +1236,9 @@ function handle_request(): void
     if ($method === 'GET' && $action === 'owner-inbox') {
         owner_inbox($pdo);
     }
+    if ($method === 'GET' && $action === 'chat-thread') {
+        get_chat_thread($pdo);
+    }
 
     if ($method === 'PUT' && $action === 'data') {
         $key = (string)($_GET['key'] ?? '');
@@ -967,6 +1299,9 @@ function handle_request(): void
     }
     if ($action === 'send-chat') {
         send_chat_message($pdo, $payload);
+    }
+    if ($action === 'owner-reply') {
+        owner_reply($pdo, $payload);
     }
     if ($action === 'owner-update-property') {
         owner_update_property($pdo, $payload);

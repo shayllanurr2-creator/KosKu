@@ -25,7 +25,7 @@ Dashboard menampilkan ringkasan akun, pemilik, listing yang menunggu persetujuan
 
 Akun memakai `password_hash` PHP. Saat mendaftar, simpan kode pemulihan yang ditampilkan satu kali; kode itu diperlukan untuk mengubah kata sandi yang terlupa dan hanya bisa digunakan sekali. Kode tersimpan dalam bentuk hash di server. Akun lama tanpa kode dapat membuatnya dengan mengeklik nama akun setelah masuk dan menyetujui konfirmasi. Saat memperbarui profil, kode baru ditampilkan dan menggantikan kode sebelumnya. Simpan kode terbaru di tempat aman sebelum keluar.
 
-Listing dan ulasan dibagikan oleh website ini; favorit serta chat tersimpan per akun/browser. Pesan chat dikirim ke inbox pemilik listing yang memiliki akun pemilik. Ini konfigurasi pengembangan lokal, bukan server produksi.
+Listing dan ulasan dibagikan oleh website ini; favorit serta chat tersimpan per akun/browser. Pada hosting PHP/MySQL, percakapan mendukung balasan dua arah dan diperbarui setiap lima detik saat chat terbuka. Foto dan voice note disimpan sebagai media inline dengan batas ukuran; berbagi lokasi memerlukan HTTPS dan izin lokasi browser. Chat lintas akun tidak tersedia pada GitHub Pages yang statis.
 
 ## Deploy statis ke GitHub Pages
 
