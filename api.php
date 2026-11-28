@@ -1,0 +1,603 @@
+<?php
+declare(strict_types=1);
+
+const DATA_KEYS = ['kosku-properties', 'kosku-favorites', 'kosku-reviews', 'kosku-chats'];
+
+final class ApiError extends RuntimeException
+{
+    public int $status;
+
+    public function __construct(int $status, string $message)
+    {
+        parent::__construct($message);
+        $this->status = $status;
+    }
+}
+
+function respond(int $status, array $payload): never
+{
+    http_response_code($status);
+    echo json_encode($payload, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    exit;
+}
+
+function database(): PDO
+{
+    static $connection;
+    if ($connection instanceof PDO) {
+        return $connection;
+    }
+
+    $config = require __DIR__ . '/config.php';
+    $dsn = sprintf(
+        'mysql:host=%s;port=%s;dbname=%s;charset=utf8mb4',
+        $config['host'],
+        $config['port'],
+        $config['database']
+    );
+    $connection = new PDO($dsn, $config['username'], $config['password'], [
+        PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION,
+        PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC,
+        PDO::ATTR_EMULATE_PREPARES => false,
+    ]);
+    return $connection;
+}
+
+function request_data(): array
+{
+    $contentLength = (int)($_SERVER['CONTENT_LENGTH'] ?? 0);
+    if ($contentLength <= 0 || $contentLength > 10_000_000) {
+        throw new ApiError(413, 'Ukuran permintaan tidak valid atau terlalu besar.');
+    }
+    if (stripos($_SERVER['CONTENT_TYPE'] ?? '', 'application/json') !== 0) {
+        throw new ApiError(415, 'Gunakan format JSON.');
+    }
+
+    $decoded = json_decode((string)file_get_contents('php://input'), true);
+    if (!is_array($decoded)) {
+        throw new ApiError(400, 'Format JSON tidak valid.');
+    }
+    return $decoded;
+}
+
+function client_id(?array $payload = null): string
+{
+    $id = $payload['clientId'] ?? $_SERVER['HTTP_X_KOSKU_CLIENT'] ?? '';
+    if (!is_string($id) || !preg_match('/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i', $id)) {
+        throw new ApiError(400, 'Identitas browser tidak valid. Muat ulang halaman.');
+    }
+    return strtolower($id);
+}
+
+function current_user(?PDO $pdo = null): ?array
+{
+    $userId = $_SESSION['user_id'] ?? null;
+    if (!is_int($userId) && !ctype_digit((string)$userId)) {
+        return null;
+    }
+
+    $statement = ($pdo ?? database())->prepare(
+        'SELECT id, name, email, role, created_at AS createdAt FROM users WHERE id = ?'
+    );
+    $statement->execute([(int)$userId]);
+    $user = $statement->fetch();
+    return $user ?: null;
+}
+
+function owner_key(PDO $pdo, string $key): string
+{
+    if ($key === 'kosku-properties' || $key === 'kosku-reviews') {
+        return 'shared';
+    }
+
+    $user = current_user($pdo);
+    return $user ? 'user:' . $user['id'] : 'client:' . client_id();
+}
+
+function migrate_client_data(PDO $pdo, string $clientId, int $userId): void
+{
+    $statement = $pdo->prepare(
+        'INSERT IGNORE INTO app_data (owner_key, data_key, value_json)
+         SELECT ?, data_key, value_json FROM app_data
+         WHERE owner_key = ? AND data_key IN (?, ?)'
+    );
+    $statement->execute([
+        'user:' . $userId,
+        'client:' . $clientId,
+        'kosku-favorites',
+        'kosku-chats',
+    ]);
+}
+
+function new_session(int $userId): void
+{
+    session_regenerate_id(true);
+    $_SESSION['user_id'] = $userId;
+}
+
+function public_user(array $user): array
+{
+    return [
+        'id' => (int)$user['id'],
+        'name' => $user['name'],
+        'email' => $user['email'],
+        'role' => $user['role'],
+        'createdAt' => $user['createdAt'],
+    ];
+}
+
+function require_admin(PDO $pdo): array
+{
+    $user = current_user($pdo);
+    if (!$user || $user['role'] !== 'admin') {
+        throw new ApiError(403, 'Akses dashboard admin ditolak.');
+    }
+    return $user;
+}
+
+function verify_admin_csrf(array $payload): void
+{
+    $submittedToken = $payload['csrfToken'] ?? '';
+    $sessionToken = $_SESSION['admin_csrf_token'] ?? '';
+    if (!is_string($submittedToken) || !is_string($sessionToken) ||
+        $sessionToken === '' || !hash_equals($sessionToken, $submittedToken)) {
+        throw new ApiError(403, 'Sesi keamanan tidak valid. Muat ulang dashboard.');
+    }
+}
+
+function read_shared_data(PDO $pdo, string $key): array
+{
+    $statement = $pdo->prepare('SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?');
+    $statement->execute(['shared', $key]);
+    $row = $statement->fetch();
+    if (!$row) {
+        return [];
+    }
+    $data = json_decode($row['value_json'], true);
+    if (!is_array($data)) {
+        throw new RuntimeException('Invalid shared data stored for ' . $key);
+    }
+    return $data;
+}
+
+function save_owner_properties(PDO $pdo, array $payload): void
+{
+    $account = current_user($pdo);
+    if (!$account || $account['role'] !== 'pemilik') {
+        throw new ApiError(403, 'Masuk dengan akun pemilik kos untuk mengirim listing.');
+    }
+
+    $properties = $payload['properties'] ?? null;
+    if (!is_array($properties) || count($properties) > 500) {
+        throw new ApiError(400, 'Daftar listing tidak valid.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $existing = read_shared_data($pdo, 'kosku-properties');
+        $knownIds = [];
+        foreach ($existing as $property) {
+            if (is_array($property) && isset($property['id'])) {
+                $knownIds[(string)$property['id']] = true;
+            }
+        }
+
+        foreach ($properties as $property) {
+            if (!is_array($property)) {
+                throw new ApiError(400, 'Data listing tidak valid.');
+            }
+            $id = $property['id'] ?? null;
+            if (!is_string($id) || !preg_match('/^custom-[a-zA-Z0-9-]{1,70}$/', $id)) {
+                throw new ApiError(400, 'ID listing tidak valid.');
+            }
+            if (isset($knownIds[$id])) {
+                continue;
+            }
+
+            $name = trim((string)($property['name'] ?? ''));
+            $location = trim((string)($property['location'] ?? ''));
+            $price = filter_var($property['price'] ?? null, FILTER_VALIDATE_INT);
+            $type = $property['type'] ?? '';
+            $contact = trim((string)($property['contact'] ?? ''));
+            if (strlen($name) < 2 || strlen($name) > 60 ||
+                strlen($location) < 2 || strlen($location) > 60 ||
+                $price === false || $price < 1 || $price > 1_000_000_000 ||
+                !in_array($type, ['Putra', 'Putri', 'Campur'], true) ||
+                !preg_match('/^[+\d\s()-]{8,20}$/', $contact)) {
+                throw new ApiError(400, 'Periksa nama, lokasi, harga, tipe, dan kontak listing.');
+            }
+            $amenities = $property['amenities'] ?? [];
+            if (!is_array($amenities) || count($amenities) > 20) {
+                throw new ApiError(400, 'Daftar fasilitas tidak valid.');
+            }
+            $amenities = array_values(array_filter(array_map(
+                static fn($item): string => is_string($item) ? trim($item) : '',
+                $amenities
+            ), static fn(string $item): bool => $item !== '' && strlen($item) <= 60));
+            $description = trim((string)($property['description'] ?? ''));
+            if (strlen($description) > 300) {
+                throw new ApiError(400, 'Deskripsi listing maksimal 300 karakter.');
+            }
+
+            $existing[] = [
+                'id' => $id,
+                'ownerId' => $account['email'],
+                'name' => $name,
+                'location' => $location,
+                'address' => $location,
+                'price' => $price,
+                'type' => $type,
+                'amenities' => $amenities,
+                'contact' => $contact,
+                'description' => $description,
+                'image' => 'https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85',
+                'status' => 'pending',
+                'submittedAt' => gmdate('c'),
+            ];
+            $knownIds[$id] = true;
+        }
+
+        save_shared_data($pdo, 'kosku-properties', $existing);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+
+    respond(200, ['submitted' => true, 'status' => 'pending']);
+}
+
+function save_shared_data(PDO $pdo, string $key, array $data): void
+{
+    $json = json_encode($data, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($json === false) {
+        throw new RuntimeException('Could not encode shared data for ' . $key);
+    }
+    $statement = $pdo->prepare(
+        'INSERT INTO app_data (owner_key, data_key, value_json)
+         VALUES (?, ?, ?)
+         ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = CURRENT_TIMESTAMP'
+    );
+    $statement->execute(['shared', $key, $json]);
+}
+
+function admin_dashboard(PDO $pdo): void
+{
+    $account = require_admin($pdo);
+    if (!isset($_SESSION['admin_csrf_token'])) {
+        $_SESSION['admin_csrf_token'] = bin2hex(random_bytes(32));
+    }
+    $users = $pdo->query(
+        'SELECT id, name, email, role, created_at AS createdAt FROM users ORDER BY created_at DESC, id DESC LIMIT 200'
+    )->fetchAll();
+    $properties = read_shared_data($pdo, 'kosku-properties');
+    foreach ($properties as &$property) {
+        if (is_array($property) && !isset($property['status'])) {
+            $property['status'] = 'approved';
+        }
+    }
+    unset($property);
+    $reviews = read_shared_data($pdo, 'kosku-reviews');
+    $reviewRows = [];
+    foreach ($reviews as $index => $review) {
+        if (!is_array($review)) {
+            continue;
+        }
+        $reviewJson = json_encode($review, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        $reviewRows[] = [
+            'id' => hash('sha256', $index . ':' . $reviewJson),
+            ...$review,
+        ];
+    }
+    usort($reviewRows, static fn(array $left, array $right): int =>
+        strcmp((string)($right['createdAt'] ?? ''), (string)($left['createdAt'] ?? ''))
+    );
+    $stats = [
+        'users' => (int)$pdo->query('SELECT COUNT(*) FROM users')->fetchColumn(),
+        'owners' => (int)$pdo->query("SELECT COUNT(*) FROM users WHERE role = 'pemilik'")->fetchColumn(),
+        'properties' => count($properties),
+        'pendingProperties' => count(array_filter(
+            $properties,
+            static fn($property): bool => is_array($property) && ($property['status'] ?? 'approved') === 'pending'
+        )),
+        'reviews' => count($reviews),
+    ];
+    respond(200, [
+        'account' => public_user($account),
+        'csrfToken' => $_SESSION['admin_csrf_token'],
+        'stats' => $stats,
+        'users' => $users,
+        'properties' => array_values(array_reverse($properties)),
+        'reviews' => array_slice($reviewRows, 0, 200),
+    ]);
+}
+
+function admin_review_property(PDO $pdo, array $payload): void
+{
+    require_admin($pdo);
+    verify_admin_csrf($payload);
+    $propertyId = $payload['id'] ?? null;
+    $status = $payload['status'] ?? null;
+    if (!is_string($propertyId) || !in_array($status, ['approved', 'rejected'], true)) {
+        throw new ApiError(400, 'Status moderasi listing tidak valid.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $properties = read_shared_data($pdo, 'kosku-properties');
+        $updated = false;
+        foreach ($properties as &$property) {
+            if (is_array($property) && (string)($property['id'] ?? '') === $propertyId) {
+                $property['status'] = $status;
+                $property['reviewedAt'] = gmdate('c');
+                $updated = true;
+                break;
+            }
+        }
+        unset($property);
+        if (!$updated) {
+            throw new ApiError(404, 'Listing tidak ditemukan.');
+        }
+        save_shared_data($pdo, 'kosku-properties', $properties);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+    respond(200, ['updated' => true, 'status' => $status]);
+}
+
+function admin_delete_property(PDO $pdo, array $payload): void
+{
+    require_admin($pdo);
+    verify_admin_csrf($payload);
+    $propertyId = $payload['id'] ?? null;
+    if (!is_string($propertyId) && !is_int($propertyId)) {
+        throw new ApiError(400, 'ID listing tidak valid.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $properties = read_shared_data($pdo, 'kosku-properties');
+        $remaining = array_values(array_filter(
+            $properties,
+            static fn($property): bool =>
+                !is_array($property) || (string)($property['id'] ?? '') !== (string)$propertyId
+        ));
+        if (count($remaining) === count($properties)) {
+            throw new ApiError(404, 'Listing tidak ditemukan.');
+        }
+        $reviews = array_values(array_filter(
+            read_shared_data($pdo, 'kosku-reviews'),
+            static fn($review): bool =>
+                !is_array($review) || (string)($review['propertyId'] ?? '') !== (string)$propertyId
+        ));
+        save_shared_data($pdo, 'kosku-properties', $remaining);
+        save_shared_data($pdo, 'kosku-reviews', $reviews);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+    respond(200, ['deleted' => true]);
+}
+
+function admin_delete_review(PDO $pdo, array $payload): void
+{
+    require_admin($pdo);
+    verify_admin_csrf($payload);
+    $reviewId = $payload['id'] ?? null;
+    if (!is_string($reviewId) || !preg_match('/^[a-f0-9]{64}$/', $reviewId)) {
+        throw new ApiError(400, 'ID ulasan tidak valid.');
+    }
+
+    $pdo->beginTransaction();
+    try {
+        $reviews = read_shared_data($pdo, 'kosku-reviews');
+        $remaining = [];
+        $deleted = false;
+        foreach ($reviews as $index => $review) {
+            $reviewJson = json_encode($review, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+            $candidateId = hash('sha256', $index . ':' . $reviewJson);
+            if (!$deleted && hash_equals($candidateId, $reviewId)) {
+                $deleted = true;
+                continue;
+            }
+            $remaining[] = $review;
+        }
+        if (!$deleted) {
+            throw new ApiError(404, 'Ulasan tidak ditemukan atau sudah dihapus.');
+        }
+        save_shared_data($pdo, 'kosku-reviews', $remaining);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+    respond(200, ['deleted' => true]);
+}
+
+function handle_request(): void
+{
+    $pdo = database();
+    $action = (string)($_GET['action'] ?? '');
+    $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
+
+    if ($method === 'GET' && $action === 'session') {
+        $user = current_user($pdo);
+        respond(200, ['account' => $user ? public_user($user) : null]);
+    }
+
+    if ($method === 'GET' && $action === 'data') {
+        $user = current_user($pdo);
+        $data = array_fill_keys(DATA_KEYS, []);
+        $statement = $pdo->prepare('SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?');
+        foreach (DATA_KEYS as $key) {
+            $owner = in_array($key, ['kosku-properties', 'kosku-reviews'], true)
+                ? 'shared'
+                : ($user ? 'user:' . $user['id'] : 'client:' . client_id());
+            $statement->execute([$owner, $key]);
+            $row = $statement->fetch();
+            if ($row) {
+                $decoded = json_decode($row['value_json'], true);
+                if (!is_array($decoded)) {
+                    throw new RuntimeException('Invalid JSON stored for ' . $key);
+                }
+                if ($key === 'kosku-properties') {
+                    $decoded = array_values(array_filter(
+                        $decoded,
+                        static fn($property): bool =>
+                            is_array($property) && in_array($property['status'] ?? 'approved', ['approved'], true)
+                    ));
+                }
+                $data[$key] = $decoded;
+            }
+        }
+        respond(200, ['data' => $data]);
+    }
+
+    if ($method === 'GET' && $action === 'admin-dashboard') {
+        admin_dashboard($pdo);
+    }
+
+    if ($method === 'PUT' && $action === 'data') {
+        $key = (string)($_GET['key'] ?? '');
+        if (!in_array($key, DATA_KEYS, true)) {
+            throw new ApiError(404, 'Jenis data tidak dikenal.');
+        }
+        $value = request_data();
+        if ($key === 'kosku-properties') {
+            save_owner_properties($pdo, ['properties' => $value]);
+        }
+        $encoded = json_encode($value, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+        if ($encoded === false || strlen($encoded) > 8_000_000) {
+            throw new ApiError(413, 'Data terlalu besar untuk disimpan.');
+        }
+        $statement = $pdo->prepare(
+            'INSERT INTO app_data (owner_key, data_key, value_json)
+             VALUES (?, ?, ?)
+             ON DUPLICATE KEY UPDATE value_json = VALUES(value_json), updated_at = CURRENT_TIMESTAMP'
+        );
+        $statement->execute([owner_key($pdo, $key), $key, $encoded]);
+        respond(200, ['saved' => true]);
+    }
+
+    if ($method !== 'POST') {
+        throw new ApiError(405, 'Metode permintaan tidak didukung.');
+    }
+    $payload = request_data();
+
+    if ($action === 'admin-review-property') {
+        admin_review_property($pdo, $payload);
+    }
+    if ($action === 'admin-delete-property') {
+        admin_delete_property($pdo, $payload);
+    }
+    if ($action === 'admin-delete-review') {
+        admin_delete_review($pdo, $payload);
+    }
+
+    if ($action === 'register') {
+        $name = trim((string)($payload['name'] ?? ''));
+        $email = strtolower(trim((string)($payload['email'] ?? '')));
+        $role = $payload['role'] ?? '';
+        $password = $payload['password'] ?? null;
+        if (strlen($name) < 2 || strlen($name) > 80) {
+            throw new ApiError(400, 'Nama harus berisi 2 sampai 80 karakter.');
+        }
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+            throw new ApiError(400, 'Alamat email tidak valid.');
+        }
+        if (!in_array($role, ['pencari', 'pemilik'], true)) {
+            throw new ApiError(400, 'Pilih peran akun yang valid.');
+        }
+        if (!is_string($password) || strlen($password) < 8 || strlen($password) > 1024) {
+            throw new ApiError(400, 'Kata sandi minimal 8 karakter.');
+        }
+
+        $clientId = client_id($payload);
+        $statement = $pdo->prepare(
+            'INSERT INTO users (name, email, role, password_hash) VALUES (?, ?, ?, ?)'
+        );
+        try {
+            $statement->execute([$name, $email, $role, password_hash($password, PASSWORD_DEFAULT)]);
+        } catch (PDOException $error) {
+            if ($error->getCode() === '23000') {
+                throw new ApiError(409, 'Email sudah terdaftar. Silakan masuk.');
+            }
+            throw $error;
+        }
+        $userId = (int)$pdo->lastInsertId();
+        migrate_client_data($pdo, $clientId, $userId);
+        new_session($userId);
+        $user = current_user($pdo);
+        respond(201, ['account' => public_user($user)]);
+    }
+
+    if ($action === 'login') {
+        $email = strtolower(trim((string)($payload['email'] ?? '')));
+        $password = $payload['password'] ?? null;
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL) || !is_string($password)) {
+            throw new ApiError(400, 'Email dan kata sandi wajib diisi.');
+        }
+        $clientId = client_id($payload);
+        $statement = $pdo->prepare('SELECT id, password_hash FROM users WHERE email = ?');
+        $statement->execute([$email]);
+        $user = $statement->fetch();
+        if (!$user || !password_verify($password, $user['password_hash'])) {
+            throw new ApiError(401, 'Email atau kata sandi salah.');
+        }
+        migrate_client_data($pdo, $clientId, (int)$user['id']);
+        new_session((int)$user['id']);
+        respond(200, ['account' => public_user(current_user($pdo))]);
+    }
+
+    if ($action === 'logout') {
+        $_SESSION = [];
+        if (ini_get('session.use_cookies')) {
+            $cookie = session_get_cookie_params();
+            setcookie(session_name(), '', [
+                'expires' => time() - 42000,
+                'path' => $cookie['path'],
+                'domain' => $cookie['domain'],
+                'secure' => $cookie['secure'],
+                'httponly' => $cookie['httponly'],
+                'samesite' => 'Lax',
+            ]);
+        }
+        session_destroy();
+        respond(200, ['signedOut' => true]);
+    }
+
+    throw new ApiError(404, 'Endpoint tidak ditemukan.');
+}
+
+header('Content-Type: application/json; charset=utf-8');
+header('Cache-Control: no-store');
+header('X-Content-Type-Options: nosniff');
+session_name('kosku_workspace_session');
+session_set_cookie_params([
+    'lifetime' => 60 * 60 * 24 * 30,
+    'path' => '/',
+    'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+    'httponly' => true,
+    'samesite' => 'Lax',
+]);
+session_start();
+
+try {
+    handle_request();
+} catch (ApiError $error) {
+    respond($error->status, ['error' => $error->getMessage()]);
+} catch (Throwable $error) {
+    error_log('[KosKu workspace API] ' . $error->getMessage());
+    respond(500, ['error' => 'Server gagal memproses permintaan. Pastikan MySQL aktif dan database sudah diimpor.']);
+}

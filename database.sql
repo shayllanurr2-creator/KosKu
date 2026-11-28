@@ -1,0 +1,28 @@
+CREATE DATABASE IF NOT EXISTS kosku_workspace
+  CHARACTER SET utf8mb4
+  COLLATE utf8mb4_unicode_ci;
+
+USE kosku_workspace;
+
+CREATE TABLE IF NOT EXISTS users (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  name VARCHAR(80) NOT NULL,
+  email VARCHAR(254) NOT NULL,
+  role ENUM('pencari', 'pemilik', 'admin') NOT NULL,
+  password_hash VARCHAR(255) NOT NULL,
+  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY users_email_unique (email)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE users
+  MODIFY role ENUM('pencari', 'pemilik', 'admin') NOT NULL;
+
+CREATE TABLE IF NOT EXISTS app_data (
+  owner_key VARCHAR(100) NOT NULL,
+  data_key VARCHAR(40) NOT NULL,
+  value_json LONGTEXT NOT NULL,
+  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (owner_key, data_key),
+  CONSTRAINT app_data_json_valid CHECK (JSON_VALID(value_json))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -1,0 +1,245 @@
+let adminCsrfToken = "";
+let dashboardData = null;
+let alertTimeout;
+
+function translate(key, values) {
+  return window.koskuI18n.t(key, values);
+}
+
+function currentLocale() {
+  return window.koskuI18n.language === "en" ? "en-US" : "id-ID";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "").replace(/[&<>"']/g, character => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[character]);
+}
+
+function formatDate(value) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "—"
+    : new Intl.DateTimeFormat(currentLocale(), { dateStyle: "medium" }).format(date);
+}
+
+function formatPrice(value) {
+  const price = Number(value);
+  return Number.isFinite(price) ? `Rp${new Intl.NumberFormat(currentLocale()).format(price)}` : "—";
+}
+
+function showAlert(message, success = false) {
+  const alert = document.querySelector("#admin-alert");
+  alert.textContent = message;
+  alert.classList.toggle("is-success", success);
+  alert.hidden = false;
+  window.clearTimeout(alertTimeout);
+  alertTimeout = window.setTimeout(() => { alert.hidden = true; }, 4000);
+}
+
+async function requestAdminApi(action, options = {}) {
+  const response = await fetch(`api.php?action=${encodeURIComponent(action)}`, {
+    ...options,
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": "application/json",
+      ...options.headers
+    }
+  });
+  const result = await response.json();
+  if (!response.ok) {
+    const error = new Error(result.error || "Permintaan admin gagal.");
+    error.status = response.status;
+    throw error;
+  }
+  return result;
+}
+
+function renderStats(stats) {
+  document.querySelector("#stat-users").textContent = stats.users;
+  document.querySelector("#stat-properties").textContent = stats.properties;
+  document.querySelector("#stat-pending-properties").textContent = stats.pendingProperties;
+  document.querySelector("#stat-reviews").textContent = stats.reviews;
+  document.querySelector("#stat-owners").textContent = stats.owners;
+}
+
+function renderListings(properties, users) {
+  const ownerNames = new Map(users.map(user => [user.email.toLowerCase(), user.name]));
+  const typeLabels = { Putri: "admin.typeWomen", Putra: "admin.typeMen", Campur: "admin.typeMixed" };
+  const query = document.querySelector("#listing-search").value.trim().toLocaleLowerCase(currentLocale());
+  const filtered = properties.filter(property =>
+    `${property.name || ""} ${property.location || ""} ${property.address || ""}`
+      .toLocaleLowerCase(currentLocale()).includes(query)
+  );
+  document.querySelector("#listing-rows").innerHTML = filtered.map(property => `
+    <tr>
+      <td><span class="admin-primary-cell">${escapeHtml(property.name || translate("admin.noName"))}</span><span class="admin-secondary-cell">${escapeHtml(property.id)}</span></td>
+      <td>${escapeHtml(property.location || property.address || "—")}</td>
+      <td><span class="admin-type-badge">${escapeHtml(typeLabels[property.type] ? translate(typeLabels[property.type]) : property.type || "—")}</span></td>
+      <td><span class="admin-money">${formatPrice(property.price)}</span></td>
+      <td>${escapeHtml(ownerNames.get(String(property.ownerId || "").toLowerCase()) || property.ownerId || "—")}</td>
+      <td><span class="admin-status-badge status-${escapeHtml(property.status || "approved")}">${translate(property.status === "pending" ? "admin.pending" : property.status === "rejected" ? "admin.rejected" : "admin.approved")}</span></td>
+      <td class="admin-actions-cell">
+        ${property.status !== "approved" ? `<button class="admin-approve" type="button" data-approve-property="${escapeHtml(property.id)}">${translate("admin.approve")}</button>` : ""}
+        ${property.status === "pending" ? `<button class="admin-reject" type="button" data-reject-property="${escapeHtml(property.id)}">${translate("admin.reject")}</button>` : ""}
+        <button class="admin-delete" type="button" data-delete-property="${escapeHtml(property.id)}">${translate("admin.delete")}</button>
+      </td>
+    </tr>
+  `).join("");
+  document.querySelector("#listing-empty").hidden = filtered.length !== 0;
+}
+
+function renderUsers(users) {
+  const roleLabels = { admin: "admin.adminRole", pemilik: "admin.ownerRole", pencari: "admin.renterRole" };
+  document.querySelector("#user-rows").innerHTML = users.map(user => `
+    <tr>
+      <td><span class="admin-primary-cell">${escapeHtml(user.name)}</span><span class="admin-secondary-cell">#${escapeHtml(user.id)}</span></td>
+      <td>${escapeHtml(user.email)}</td>
+      <td><span class="admin-role-badge${user.role === "admin" ? " role-admin" : ""}">${escapeHtml(roleLabels[user.role] ? translate(roleLabels[user.role]) : user.role)}</span></td>
+      <td>${formatDate(user.createdAt)}</td>
+    </tr>
+  `).join("");
+  document.querySelector("#user-empty").hidden = users.length !== 0;
+}
+
+function renderReviews(reviews) {
+  document.querySelector("#review-rows").innerHTML = reviews.map(review => {
+    const rating = Number(review.propertyRating);
+    const stars = Number.isInteger(rating) && rating >= 1 && rating <= 5
+      ? `${"★".repeat(rating)}${"☆".repeat(5 - rating)}`
+      : "—";
+    return `
+      <tr>
+        <td><span class="admin-primary-cell">${escapeHtml(review.author || translate("admin.tenant"))}</span><span class="admin-secondary-cell">${escapeHtml(translate("admin.propertyRef", { id: review.propertyId }))}</span></td>
+        <td><span class="review-text">${escapeHtml(review.text || "")}</span></td>
+        <td><span class="review-stars" aria-label="${escapeHtml(translate("admin.ratingOutOf", { rating }))}">${stars}</span></td>
+        <td>${formatDate(review.createdAt)}</td>
+        <td><button class="admin-delete" type="button" data-delete-review="${escapeHtml(review.id)}">${translate("admin.delete")}</button></td>
+      </tr>
+    `;
+  }).join("");
+  document.querySelector("#review-empty").hidden = reviews.length !== 0;
+}
+
+function renderDashboard(data) {
+  dashboardData = data;
+  adminCsrfToken = data.csrfToken;
+  document.querySelector("#admin-user").textContent = `${data.account.name} · ${translate("admin.member")}`;
+  document.querySelector("#admin-user").hidden = false;
+  document.querySelector("#admin-logout").hidden = false;
+  document.querySelector("#admin-date").textContent = new Intl.DateTimeFormat(currentLocale(), {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric"
+  }).format(new Date());
+  renderStats(data.stats);
+  renderListings(data.properties, data.users);
+  renderUsers(data.users);
+  renderReviews(data.reviews);
+  document.querySelector("#admin-loading").hidden = true;
+  document.querySelector("#admin-access").hidden = true;
+  document.querySelector("#admin-content").hidden = false;
+}
+
+async function loadDashboard() {
+  try {
+    const data = await requestAdminApi("admin-dashboard");
+    renderDashboard(data);
+  } catch (error) {
+    if (error.status === 403) {
+      document.querySelector("#admin-loading").hidden = true;
+      document.querySelector("#admin-content").hidden = true;
+      document.querySelector("#admin-access").hidden = false;
+      return;
+    }
+    console.error("Could not load the KosKu admin dashboard.", error);
+    document.querySelector("#admin-loading").textContent = error.message || translate("admin.dashboardLoadFailed");
+  }
+}
+
+async function deleteAdminItem(action, id, label) {
+  if (!window.confirm(translate("admin.confirmDelete", { label }))) return;
+  try {
+    await requestAdminApi(action, {
+      method: "POST",
+      headers: { "X-Kosku-CSRF": adminCsrfToken },
+      body: JSON.stringify({ id, csrfToken: adminCsrfToken })
+    });
+    await loadDashboard();
+    showAlert(translate("admin.deleted", { label }), true);
+  } catch (error) {
+    console.error(`Could not delete ${label}.`, error);
+    showAlert(error.message || translate("admin.deleteFailed", { label }));
+  }
+}
+
+async function reviewProperty(id, status) {
+  const action = translate(status === "approved" ? "admin.approving" : "admin.rejecting");
+  if (!window.confirm(translate("admin.confirmReview", { action }))) return;
+  try {
+    await requestAdminApi("admin-review-property", {
+      method: "POST",
+      headers: { "X-Kosku-CSRF": adminCsrfToken },
+      body: JSON.stringify({ id, status, csrfToken: adminCsrfToken })
+    });
+    await loadDashboard();
+    showAlert(translate(status === "approved" ? "admin.approvedNotice" : "admin.rejectedNotice"), true);
+  } catch (error) {
+    console.error(`Could not ${status} the property listing.`, error);
+    showAlert(error.message || translate("admin.reviewFailed", { action }));
+  }
+}
+
+document.querySelector("#listing-search").addEventListener("input", () => {
+  if (dashboardData) renderListings(dashboardData.properties, dashboardData.users);
+});
+
+document.querySelector("#listing-rows").addEventListener("click", event => {
+  const approveButton = event.target.closest("[data-approve-property]");
+  if (approveButton) {
+    void reviewProperty(approveButton.dataset.approveProperty, "approved");
+    return;
+  }
+  const rejectButton = event.target.closest("[data-reject-property]");
+  if (rejectButton) {
+    void reviewProperty(rejectButton.dataset.rejectProperty, "rejected");
+    return;
+  }
+  const button = event.target.closest("[data-delete-property]");
+  if (!button) return;
+  void deleteAdminItem("admin-delete-property", button.dataset.deleteProperty, translate("admin.listingLabel"));
+});
+
+document.querySelector("#review-rows").addEventListener("click", event => {
+  const button = event.target.closest("[data-delete-review]");
+  if (!button) return;
+  void deleteAdminItem("admin-delete-review", button.dataset.deleteReview, translate("admin.reviewLabel"));
+});
+
+document.querySelector("#admin-logout").addEventListener("click", async () => {
+  try {
+    await requestAdminApi("logout", { method: "POST", body: "{}" });
+    window.location.href = "index.html";
+  } catch (error) {
+    console.error("Could not sign out from the admin dashboard.", error);
+    showAlert(error.message || translate("admin.signOutFailed"));
+  }
+});
+
+document.querySelectorAll(".admin-side-link").forEach(link => {
+  link.addEventListener("click", () => {
+    document.querySelectorAll(".admin-side-link").forEach(item => item.classList.toggle("is-active", item === link));
+  });
+});
+
+document.addEventListener("kosku:languagechange", () => {
+  if (dashboardData) renderDashboard(dashboardData);
+  else document.querySelector("#admin-loading").textContent = translate("admin.loading");
+});
+
+void loadDashboard();
