@@ -34,3 +34,16 @@ Situs dapat dipublikasikan sebagai frontend statis melalui GitHub Pages. Pencari
 Fitur PHP/MySQL (`api.php`, `admin.php`, dan database SQL) tidak berjalan di GitHub Pages. Untuk menggunakan akun lintas perangkat dan dashboard admin, deploy versi PHP ke hosting yang mendukung PHP dan MySQL.
 
 Kode pemulihan pada akun demo GitHub Pages juga hanya berlaku di browser/perangkat tempat akun dibuat; itu bukan pemulihan akun server lintas perangkat.
+
+## Menjalankan versi online dengan anggaran Rp0
+
+GitHub tetap menjadi tempat sumber kode, tetapi GitHub Pages hanya melayani file statis dan tidak menjalankan PHP/MySQL. Salah satu opsi gratis yang menyatakan mendukung PHP, MySQL, SSL, dan subdomain gratis adalah [InfinityFree](https://www.infinityfree.com/). Dengan opsi ini, URL aplikasi memakai subdomain dari penyedia hosting, bukan URL `github.io`. Paket gratis dapat memiliki batas penggunaan dan tidak memberi jaminan operasional seperti hosting berbayar; tinjau ketentuan penyedia sebelum memakai data pengguna sungguhan.
+
+1. Buat akun InfinityFree dan pilih subdomain gratis. Aktifkan SSL/HTTPS pada panel hosting sebelum menerima akun pengguna.
+2. Buat database MySQL dari panel. Catat host, nama database, nama pengguna, dan kata sandi secara privat. Jangan kirim atau commit kredensial tersebut.
+3. Pilih database yang dibuat di phpMyAdmin hosting, lalu impor `database.hosting.sql`. File ini membuat tabel tanpa mencoba membuat database baru.
+4. Buat `config.local.php` berdasarkan `config.example.php`, lalu isi kredensial database hosting. File `config.local.php` diabaikan Git; jangan unggah ke repositori.
+5. Unggah file aplikasi (`.php`, `.html`, `.css`, `.js`, dan `owner-avatar.svg`) ke direktori web utama akun hosting. Unggah `config.local.php` secara langsung lewat panel/file manager hosting. Jangan unggah `.git`, `.github`, `docs`, file SQL, atau `config.example.php`.
+6. Pastikan halaman dibuka melalui HTTPS, lalu uji `https://SUBDOMAIN-ANDA/api.php?action=session` dan alur daftar/masuk. Buat backup database berkala melalui panel hosting.
+
+Deploy ini saat ini dilakukan manual melalui file manager/FTP agar kata sandi FTP dan database tidak perlu disimpan di GitHub Actions. GitHub tetap sumber kode; setiap rilis perlu diunggah ke hosting. Database hosting dimulai kosong: akun dan data XAMPP lokal tidak ikut tersalin otomatis. GitHub Pages, jika masih aktif, tetap merupakan frontend statis dan bukan backend aplikasi.
