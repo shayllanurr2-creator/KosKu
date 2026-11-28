@@ -12,7 +12,9 @@ try {
     }
 
     New-Item -ItemType Directory -Path $webRoot -Force | Out-Null
-    & robocopy $projectPath $webRoot /MIR /NFL /NDL /NJH /NJS /NP | Out-Null
+    & robocopy $projectPath $webRoot /MIR /XD (Join-Path $projectPath '.git') (Join-Path $projectPath 'docs') `
+        /XF '*.sql' '*.ps1' '*.bat' 'config.local.php' 'config.example.php' 'README.md' `
+        /NFL /NDL /NJH /NJS /NP | Out-Null
     $copyExitCode = $LASTEXITCODE
     if ($copyExitCode -ge 8) {
         throw "Proyek KosKu tidak berhasil disalin ke $webRoot (robocopy exit code $copyExitCode)."

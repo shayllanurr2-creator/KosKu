@@ -97,12 +97,7 @@ const state = {
 let koskuStaticMode = false;
 
 function getClientId() {
-  let clientId = localStorage.getItem("kosku-client-id");
-  if (!clientId) {
-    clientId = crypto.randomUUID();
-    localStorage.setItem("kosku-client-id", clientId);
-  }
-  return clientId;
+  return window.KosKuUtils?.getClientId() || crypto.randomUUID();
 }
 
 async function requestApi(path, options = {}) {
@@ -501,13 +496,11 @@ function propertyCard(property) {
 }
 
 function escapeHtml(value) {
-  return String(value).replace(/[&<>"']/g, character => ({
-    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
-  })[character]);
+  return window.KosKuUtils?.escapeHtml(value) ?? String(value);
 }
 
 function escapeAttribute(value) {
-  return escapeHtml(value);
+  return window.KosKuUtils?.escapeAttribute(value) ?? escapeHtml(value);
 }
 
 function showToast(message) {

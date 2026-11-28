@@ -11,13 +11,7 @@ function currentLocale() {
 }
 
 function escapeHtml(value) {
-  return String(value ?? "").replace(/[&<>"']/g, character => ({
-    "&": "&amp;",
-    "<": "&lt;",
-    ">": "&gt;",
-    '"': "&quot;",
-    "'": "&#39;"
-  })[character]);
+  return window.KosKuUtils?.escapeHtml(value) ?? String(value ?? "");
 }
 
 function formatDate(value) {

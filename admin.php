@@ -11,6 +11,7 @@
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
   <link rel="stylesheet" href="admin.css?v=6">
+  <script src="utils.js?v=1" defer></script>
   <script src="i18n.js?v=2" defer></script>
   <script src="admin.js?v=2" defer></script>
 </head>

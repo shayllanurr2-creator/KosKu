@@ -1,0 +1,26 @@
+name: KosKu P3 checks
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: "8.3"
+          extensions: mbstring
+      - name: Lint PHP
+        run: find . -path ./docs -prune -o -name "*.php" -print0 | xargs -0 -n1 php -l
+      - name: Check JavaScript syntax
+        run: |
+          node --check app.js
+          node --check auth.js
+          node --check admin.js
+          node --check i18n.js
+          node --check utils.js

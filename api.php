@@ -228,8 +228,8 @@ function save_owner_properties(PDO $pdo, array $payload): void
             $price = filter_var($property['price'] ?? null, FILTER_VALIDATE_INT);
             $type = $property['type'] ?? '';
             $contact = trim((string)($property['contact'] ?? ''));
-            if (strlen($name) < 2 || strlen($name) > 60 ||
-                strlen($location) < 2 || strlen($location) > 60 ||
+            if (mb_strlen($name) < 2 || mb_strlen($name) > 60 ||
+                mb_strlen($location) < 2 || mb_strlen($location) > 60 ||
                 $price === false || $price < 1 || $price > 1_000_000_000 ||
                 !in_array($type, ['Putra', 'Putri', 'Campur'], true) ||
                 !preg_match('/^[+\d\s()-]{8,20}$/', $contact)) {
@@ -242,9 +242,9 @@ function save_owner_properties(PDO $pdo, array $payload): void
             $amenities = array_values(array_filter(array_map(
                 static fn($item): string => is_string($item) ? trim($item) : '',
                 $amenities
-            ), static fn(string $item): bool => $item !== '' && strlen($item) <= 60));
+            ), static fn(string $item): bool => $item !== '' && mb_strlen($item) <= 60));
             $description = trim((string)($property['description'] ?? ''));
-            if (strlen($description) > 300) {
+            if (mb_strlen($description) > 300) {
                 throw new ApiError(400, 'Deskripsi listing maksimal 300 karakter.');
             }
             $image = (string)($property['image'] ?? '');
@@ -320,7 +320,7 @@ function admin_dashboard(PDO $pdo): void
         }
         $reviewJson = json_encode($review, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
         $reviewRows[] = [
-            'id' => hash('sha256', $index . ':' . $reviewJson),
+            'id' => $review['reviewId'] ?? hash('sha256', $index . ':' . $reviewJson),
             ...$review,
         ];
     }
@@ -403,7 +403,7 @@ function add_review(PDO $pdo, array $payload): void
         $ownerRating < 1 || $ownerRating > 5) {
         throw new ApiError(400, 'Rating harus bernilai 1 sampai 5.');
     }
-    if ($text === '' || strlen($text) > 500) {
+    if ($text === '' || mb_strlen($text) > 500) {
         throw new ApiError(400, 'Ulasan harus diisi dan maksimal 500 karakter.');
     }
 
@@ -442,6 +442,7 @@ function add_review(PDO $pdo, array $payload): void
         }
 
         $reviews[] = [
+            'reviewId' => bin2hex(random_bytes(16)),
             'propertyId' => (string)$propertyId,
             'ownerId' => $propertyOwnerId,
             'accountId' => (int)$account['id'],
@@ -515,7 +516,9 @@ function admin_delete_review(PDO $pdo, array $payload): void
         $deleted = false;
         foreach ($reviews as $index => $review) {
             $reviewJson = json_encode($review, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
-            $candidateId = hash('sha256', $index . ':' . $reviewJson);
+            $candidateId = is_array($review) && isset($review['reviewId'])
+                ? (string)$review['reviewId']
+                : hash('sha256', $index . ':' . $reviewJson);
             if (!$deleted && hash_equals($candidateId, $reviewId)) {
                 $deleted = true;
                 continue;
@@ -661,7 +664,7 @@ function account_update(PDO $pdo, array $payload): void
     $updates = [];
     $params = [];
     if ($name !== '') {
-        if (strlen($name) < 2 || strlen($name) > 80) {
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 80) {
             throw new ApiError(400, 'Nama harus 2 sampai 80 karakter.');
         }
         $updates[] = 'name = ?';
@@ -925,7 +928,7 @@ function handle_request(): void
         $role = $payload['role'] ?? '';
         $password = $payload['password'] ?? null;
         check_auth_attempts($pdo, $email);
-        if (strlen($name) < 2 || strlen($name) > 80) {
+        if (mb_strlen($name) < 2 || mb_strlen($name) > 80) {
             throw new ApiError(400, 'Nama harus berisi 2 sampai 80 karakter.');
         }
         if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {

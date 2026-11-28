@@ -3,12 +3,7 @@ function tr(key) {
 }
 
 function getClientId() {
-  let clientId = localStorage.getItem("kosku-client-id");
-  if (!clientId) {
-    clientId = crypto.randomUUID();
-    localStorage.setItem("kosku-client-id", clientId);
-  }
-  return clientId;
+  return window.KosKuUtils?.getClientId() || crypto.randomUUID();
 }
 
 async function requestApi(path, body) {
