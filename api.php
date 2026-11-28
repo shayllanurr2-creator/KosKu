@@ -77,7 +77,7 @@ function current_user(?PDO $pdo = null): ?array
     }
 
     $statement = ($pdo ?? database())->prepare(
-        'SELECT id, name, email, role, blocked_at AS blockedAt, created_at AS createdAt FROM users WHERE id = ?'
+        'SELECT id, name, email, role, blocked_at AS blockedAt, recovery_code_hash, created_at AS createdAt FROM users WHERE id = ?'
     );
     $statement->execute([(int)$userId]);
     $user = $statement->fetch();
@@ -122,6 +122,7 @@ function public_user(array $user): array
         'name' => $user['name'],
         'role' => $user['role'],
         'createdAt' => $user['createdAt'],
+        'hasRecoveryCode' => !empty($user['recovery_code_hash']),
     ];
 }
 
@@ -677,13 +678,18 @@ function account_update(PDO $pdo, array $payload): void
         $updates[] = 'password_hash = ?';
         $params[] = password_hash($password, PASSWORD_DEFAULT);
     }
+    $recoveryCode = create_recovery_code();
+    $updates[] = 'recovery_code_hash = ?';
+    $params[] = $recoveryCode['hash'];
     if (!$updates) {
         throw new ApiError(400, 'Tidak ada perubahan profil.');
     }
     $params[] = (int)$account['id'];
     $statement = $pdo->prepare('UPDATE users SET ' . implode(', ', $updates) . ' WHERE id = ?');
     $statement->execute($params);
-    respond(200, ['updated' => true]);
+    $response = ['updated' => true];
+    $response['recoveryCode'] = $recoveryCode['code'];
+    respond(200, $response);
 }
 
 function admin_update_user(PDO $pdo, array $payload): void
@@ -782,6 +788,7 @@ function send_chat_message(PDO $pdo, array $payload): void
 function request_password_reset(PDO $pdo, array $payload): void
 {
     $email = strtolower(trim((string)($payload['email'] ?? '')));
+    $recoveryCode = $payload['recoveryCode'] ?? null;
     $password = $payload['password'] ?? null;
     if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
         throw new ApiError(400, 'Alamat email tidak valid.');
@@ -790,16 +797,41 @@ function request_password_reset(PDO $pdo, array $payload): void
         throw new ApiError(400, 'Kata sandi baru minimal 8 karakter.');
     }
     check_auth_attempts($pdo, $email);
-    $statement = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+    if (!is_string($recoveryCode) || !preg_match('/^[a-f0-9]{32}$/i', str_replace('-', '', $recoveryCode))) {
+        record_auth_attempt($pdo, $email);
+        throw new ApiError(401, 'Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.');
+    }
+    $statement = $pdo->prepare('SELECT id, recovery_code_hash FROM users WHERE email = ?');
     $statement->execute([$email]);
     $user = $statement->fetch();
-    if (!$user) {
+    $normalizedCode = strtoupper(str_replace('-', '', $recoveryCode));
+    if (!$user || !$user['recovery_code_hash'] || !password_verify($normalizedCode, $user['recovery_code_hash'])) {
         record_auth_attempt($pdo, $email);
-        throw new ApiError(404, 'Akun dengan email tersebut tidak ditemukan.');
+        throw new ApiError(401, 'Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.');
     }
-    $update = $pdo->prepare('UPDATE users SET password_hash = ? WHERE id = ?');
-    $update->execute([password_hash($password, PASSWORD_DEFAULT), (int)$user['id']]);
+    $update = $pdo->prepare(
+        'UPDATE users SET password_hash = ?, recovery_code_hash = NULL
+         WHERE id = ? AND recovery_code_hash = ?'
+    );
+    $update->execute([
+        password_hash($password, PASSWORD_DEFAULT),
+        (int)$user['id'],
+        $user['recovery_code_hash'],
+    ]);
+    if ($update->rowCount() !== 1) {
+        record_auth_attempt($pdo, $email);
+        throw new ApiError(401, 'Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.');
+    }
     respond(200, ['reset' => true]);
+}
+
+function create_recovery_code(): array
+{
+    $code = strtoupper(bin2hex(random_bytes(16)));
+    return [
+        'code' => implode('-', str_split($code, 4)),
+        'hash' => password_hash($code, PASSWORD_DEFAULT),
+    ];
 }
 
 function confirm_password_reset(PDO $pdo, array $payload): void
@@ -977,11 +1009,18 @@ function handle_request(): void
         }
 
         $clientId = client_id($payload);
+        $recoveryCode = create_recovery_code();
         $statement = $pdo->prepare(
-            'INSERT INTO users (name, email, role, password_hash) VALUES (?, ?, ?, ?)'
+            'INSERT INTO users (name, email, role, password_hash, recovery_code_hash) VALUES (?, ?, ?, ?, ?)'
         );
         try {
-            $statement->execute([$name, $email, $role, password_hash($password, PASSWORD_DEFAULT)]);
+            $statement->execute([
+                $name,
+                $email,
+                $role,
+                password_hash($password, PASSWORD_DEFAULT),
+                $recoveryCode['hash'],
+            ]);
         } catch (PDOException $error) {
             if ($error->getCode() === '23000') {
                 record_auth_attempt($pdo, $email);
@@ -993,7 +1032,7 @@ function handle_request(): void
         migrate_client_data($pdo, $clientId, $userId);
         new_session($userId);
         $user = current_user($pdo);
-        respond(201, ['account' => public_user($user)]);
+        respond(201, ['account' => public_user($user), 'recoveryCode' => $recoveryCode['code']]);
     }
 
     if ($action === 'login') {

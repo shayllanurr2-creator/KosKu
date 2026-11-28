@@ -37,7 +37,11 @@ async function requestApi(path, body) {
       if (!body.password || body.password.length < 8) throw new Error("Kata sandi baru minimal 8 karakter.");
       const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
       const item = Array.isArray(accounts) ? accounts.find(account => account.email === email) : null;
-      if (!item) throw new Error("Akun dengan email tersebut tidak ditemukan.");
+      const recoveryCode = String(body.recoveryCode || "").replaceAll("-", "").toUpperCase();
+      if (!item?.recoverySalt || !item.recoveryHash ||
+        !await verifyStoredAccount({ passwordSalt: item.recoverySalt, passwordHash: item.recoveryHash }, recoveryCode)) {
+        throw new Error("Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.");
+      }
       const salt = crypto.getRandomValues(new Uint8Array(16));
       const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(body.password), "PBKDF2", false, ["deriveBits"]);
       const bits = await crypto.subtle.deriveBits({
@@ -48,6 +52,8 @@ async function requestApi(path, body) {
       }, key, 256);
       item.passwordSalt = btoa(String.fromCharCode(...salt));
       item.passwordHash = btoa(String.fromCharCode(...new Uint8Array(bits)));
+      delete item.recoverySalt;
+      delete item.recoveryHash;
       localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
       return { reset: true };
     }
@@ -64,13 +70,16 @@ async function requestApi(path, body) {
         iterations: 120000,
         hash: "SHA-256"
       }, key, 256);
+      const recoveryCode = window.KosKuUtils.generateRecoveryCode();
+      const recoveryCredential = await window.KosKuUtils.createRecoveryCredential(recoveryCode);
       const account = {
         id: accounts.length + 1,
         name: body.name,
         email: body.email,
         role: body.role,
         passwordSalt: btoa(String.fromCharCode(...salt)),
-        passwordHash: btoa(String.fromCharCode(...new Uint8Array(bits)))
+        passwordHash: btoa(String.fromCharCode(...new Uint8Array(bits))),
+        ...recoveryCredential
       };
       accounts.push(account);
       localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
@@ -78,9 +87,10 @@ async function requestApi(path, body) {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role
+        role: account.role,
+        hasRecoveryCode: true
       }));
-      return { ok: true };
+      return { ok: true, recoveryCode };
     }
     if (action === "login") {
       const account = await verifyLegacyAccount(body.email, body.password);
@@ -104,7 +114,8 @@ async function requestApi(path, body) {
           id: item.id,
           name: item.name,
           email: item.email,
-          role: item.role
+          role: item.role,
+          hasRecoveryCode: Boolean(item.recoverySalt && item.recoveryHash)
         }));
         return { ok: true };
       }
@@ -112,7 +123,8 @@ async function requestApi(path, body) {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role
+        role: account.role,
+        hasRecoveryCode: Boolean(account.recoverySalt && account.recoveryHash)
       }));
       return { ok: true };
     }
@@ -180,7 +192,7 @@ if (forgotButton && forgotForm) {
     document.querySelector("#login-form").hidden = true;
     document.querySelector("#reset-email").value =
       document.querySelector("#login-email").value || "";
-    document.querySelector("#reset-email").focus();
+    document.querySelector("#reset-recovery-code").focus();
   });
   forgotClose?.addEventListener("click", () => {
     forgotForm.hidden = true;
@@ -190,6 +202,7 @@ if (forgotButton && forgotForm) {
   forgotForm.addEventListener("submit", async event => {
     event.preventDefault();
     const email = String(forgotForm.elements.email.value).trim().toLowerCase();
+    const recoveryCode = String(forgotForm.elements.recoveryCode.value).trim().toUpperCase();
     const password = forgotForm.elements.password.value;
     const confirmPassword = forgotForm.elements.confirmPassword.value;
     if (password.length < 8) {
@@ -205,18 +218,40 @@ if (forgotButton && forgotForm) {
     const confirmButton = document.querySelector("#confirm-reset-button");
     confirmButton.disabled = true;
     try {
-      await requestApi("api.php?action=password-reset-request", { email, password });
-      showResetMessage("Kata sandi berhasil diubah. Silakan masuk.");
+      await requestApi("api.php?action=password-reset-confirm", { email, recoveryCode, password });
+      showResetMessage(tr("auth.resetSuccess"));
       forgotForm.reset();
       document.querySelector("#login-email").value = email;
       document.querySelector("#login-password").value = "";
       forgotForm.hidden = true;
       document.querySelector("#login-form").hidden = false;
     } catch (error) {
-      showResetMessage(error instanceof Error ? error.message : "Reset kata sandi gagal.");
+      showResetMessage(error instanceof Error ? error.message : tr("auth.recoveryCodeInvalid"));
     } finally {
       confirmButton.disabled = false;
     }
+  });
+}
+
+const recoveryCodePanel = document.querySelector("#recovery-code-panel");
+const recoveryCodeValue = document.querySelector("#recovery-code-value");
+if (recoveryCodePanel) {
+  const acknowledgeRecoveryCode = document.querySelector("#recovery-code-acknowledge");
+  const continueButton = document.querySelector("#continue-after-recovery");
+  acknowledgeRecoveryCode.addEventListener("change", () => {
+    continueButton.disabled = !acknowledgeRecoveryCode.checked;
+  });
+  document.querySelector("#copy-recovery-code").addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(recoveryCodeValue.textContent);
+      document.querySelector("#recovery-code-message").textContent = tr("auth.recoveryCodeCopied");
+    } catch (error) {
+      console.error("Could not copy the recovery code.", error);
+      document.querySelector("#recovery-code-message").textContent = tr("auth.recoveryCodeCopyFailed");
+    }
+  });
+  continueButton.addEventListener("click", () => {
+    window.location.href = "index.html";
   });
 }
 
@@ -242,12 +277,19 @@ if (registrationForm) {
     const submitButton = registrationForm.querySelector('[type="submit"]');
     submitButton.disabled = true;
     try {
-      await requestApi("api.php?action=register", {
+      const result = await requestApi("api.php?action=register", {
         name: String(registrationForm.elements.name.value).trim(),
         email,
         role,
         password: password.value
       });
+      if (result.recoveryCode) {
+        recoveryCodeValue.textContent = result.recoveryCode;
+        registrationForm.hidden = true;
+        recoveryCodePanel.hidden = false;
+        document.querySelector("#copy-recovery-code").focus();
+        return;
+      }
       window.location.href = "index.html";
     } catch (error) {
       console.error("Could not create the KosKu account in the local SQL database.", error);
@@ -274,12 +316,15 @@ if (loginForm) {
         try {
           const legacyAccount = await verifyLegacyAccount(email, password);
           if (legacyAccount) {
-            await requestApi("api.php?action=register", {
+            const migratedAccount = await requestApi("api.php?action=register", {
               name: legacyAccount.name,
               email: legacyAccount.email,
               role: legacyAccount.role,
               password
             });
+            if (migratedAccount.recoveryCode) {
+              window.alert(`${tr("auth.recoveryCodeAlert")}\n\n${migratedAccount.recoveryCode}`);
+            }
             const accounts = JSON.parse(localStorage.getItem("kosku-accounts") || "[]");
             const remainingAccounts = accounts.filter(account => account.email !== email);
             if (remainingAccounts.length) localStorage.setItem("kosku-accounts", JSON.stringify(remainingAccounts));

@@ -10,6 +10,7 @@ CREATE TABLE IF NOT EXISTS users (
   email VARCHAR(254) NOT NULL,
   role ENUM('pencari', 'pemilik', 'admin') NOT NULL,
   password_hash VARCHAR(255) NOT NULL,
+  recovery_code_hash VARCHAR(255) NULL DEFAULT NULL,
   blocked_at TIMESTAMP NULL DEFAULT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (id),
@@ -21,6 +22,9 @@ ALTER TABLE users
 
 ALTER TABLE users
   ADD COLUMN IF NOT EXISTS blocked_at TIMESTAMP NULL DEFAULT NULL AFTER password_hash;
+
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS recovery_code_hash VARCHAR(255) NULL DEFAULT NULL AFTER password_hash;
 
 CREATE TABLE IF NOT EXISTS app_data (
   owner_key VARCHAR(100) NOT NULL,
