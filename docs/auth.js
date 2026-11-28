@@ -191,10 +191,14 @@ const forgotClose = document.querySelector("#forgot-password-close");
 if (forgotButton && forgotForm) {
   forgotButton.addEventListener("click", () => {
     forgotForm.hidden = false;
+    document.querySelector("#login-form").hidden = true;
+    document.querySelector("#reset-email").value =
+      document.querySelector("#login-email").value || "";
     document.querySelector("#reset-email").focus();
   });
   forgotClose?.addEventListener("click", () => {
     forgotForm.hidden = true;
+    document.querySelector("#login-form").hidden = false;
   });
 
   forgotForm.addEventListener("submit", async event => {
@@ -244,6 +248,9 @@ if (forgotButton && forgotForm) {
       forgotForm.reset();
       document.querySelector("#reset-token-panel").hidden = true;
       document.querySelector("#login-email").value = email;
+      document.querySelector("#login-password").value = "";
+      forgotForm.hidden = true;
+      document.querySelector("#login-form").hidden = false;
     } catch (error) {
       showResetMessage(error instanceof Error ? error.message : "Reset kata sandi gagal.");
     } finally {
