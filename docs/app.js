@@ -412,7 +412,7 @@ function renderAccountNavigation() {
         showToast(error instanceof Error ? error.message : "Tidak bisa keluar dari akun.");
       });
   }, { once: true });
-  if (account.role !== "pemilik") ownerActions.forEach(button => { button.hidden = true; });
+  ownerActions.forEach(button => { button.hidden = account.role !== "pemilik"; });
 }
 
 function propertyCard(property) {
