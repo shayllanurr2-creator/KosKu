@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 const DATA_KEYS = ['kosku-properties', 'kosku-favorites', 'kosku-reviews', 'kosku-chats'];
 const SUPPORT_DATA_KEY = 'kosku-support';
+const PROFILE_DATA_KEY = 'kosku-profile';
 
 final class ApiError extends RuntimeException
 {
@@ -118,12 +119,26 @@ function new_session(int $userId): void
 
 function public_user(array $user): array
 {
+    $profile = read_user_profile(database(), (int)$user['id']);
     return [
         'id' => (int)$user['id'],
         'name' => $user['name'],
+        'email' => $user['email'],
         'role' => $user['role'],
         'createdAt' => $user['createdAt'],
+        'avatar' => $profile['avatar'] ?? null,
+        'phone' => $profile['phone'] ?? '',
     ];
+}
+
+function read_user_profile(PDO $pdo, int $userId): array
+{
+    $statement = $pdo->prepare(
+        'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?'
+    );
+    $statement->execute(['user:' . $userId, PROFILE_DATA_KEY]);
+    $profile = json_decode((string)($statement->fetchColumn() ?: ''), true);
+    return is_array($profile) ? $profile : [];
 }
 
 function client_ip(): string
@@ -1027,31 +1042,67 @@ function account_update(PDO $pdo, array $payload): void
     if (!$account) {
         throw new ApiError(401, 'Masuk terlebih dahulu.');
     }
+    if (array_key_exists('password', $payload)) {
+        throw new ApiError(400, 'Perubahan kata sandi tersedia melalui chat admin.');
+    }
     $name = trim((string)($payload['name'] ?? ''));
-    $password = $payload['password'] ?? null;
     $updates = [];
     $params = [];
-    if ($name !== '') {
+    $profile = read_user_profile($pdo, (int)$account['id']);
+    $profileChanged = false;
+    if (array_key_exists('name', $payload)) {
         if (mb_strlen($name) < 2 || mb_strlen($name) > 80) {
             throw new ApiError(400, 'Nama harus 2 sampai 80 karakter.');
         }
         $updates[] = 'name = ?';
         $params[] = $name;
     }
-    if ($password !== null) {
-        if (!is_string($password) || strlen($password) < 8 || strlen($password) > 1024) {
-            throw new ApiError(400, 'Kata sandi baru minimal 8 karakter.');
+    if (array_key_exists('phone', $payload)) {
+        $phone = trim((string)$payload['phone']);
+        if ($phone !== '' && !preg_match('/^[+\d\s()-]{8,20}$/', $phone)) {
+            throw new ApiError(400, 'Nomor telepon harus berisi 8 sampai 20 karakter yang valid.');
         }
-        $updates[] = 'password_hash = ?';
-        $params[] = password_hash($password, PASSWORD_DEFAULT);
+        $profile['phone'] = $phone;
+        $profileChanged = true;
     }
-    if (!$updates) {
+    if (array_key_exists('avatar', $payload)) {
+        $avatar = $payload['avatar'];
+        if ($avatar !== null) {
+            if (!is_string($avatar) || strlen($avatar) > 1_000_000 ||
+                !preg_match('/^data:image\/(?:jpeg|png|webp);base64,([A-Za-z0-9+\/]+={0,2})$/', $avatar, $matches)) {
+                throw new ApiError(400, 'Foto profil tidak valid atau terlalu besar.');
+            }
+            $imageBytes = base64_decode($matches[1], true);
+            $imageInfo = $imageBytes === false ? false : getimagesizefromstring($imageBytes);
+            if ($imageInfo === false || $imageInfo[0] > 1024 || $imageInfo[1] > 1024 ||
+                !in_array($imageInfo['mime'] ?? '', ['image/jpeg', 'image/png', 'image/webp'], true)) {
+                throw new ApiError(400, 'Gunakan foto JPEG, PNG, atau WebP berukuran maksimal 1024 × 1024.');
+            }
+        }
+        $profile['avatar'] = $avatar;
+        $profileChanged = true;
+    }
+    if (!$updates && !$profileChanged) {
         throw new ApiError(400, 'Tidak ada perubahan profil.');
     }
-    $params[] = (int)$account['id'];
-    $statement = $pdo->prepare('UPDATE users SET ' . implode(', ', $updates) . ' WHERE id = ?');
-    $statement->execute($params);
-    respond(200, ['updated' => true]);
+    $pdo->beginTransaction();
+    try {
+        if ($updates) {
+            $params[] = (int)$account['id'];
+            $statement = $pdo->prepare('UPDATE users SET ' . implode(', ', $updates) . ' WHERE id = ?');
+            $statement->execute($params);
+        }
+        if ($profileChanged) {
+            save_app_data($pdo, 'user:' . (int)$account['id'], PROFILE_DATA_KEY, $profile);
+        }
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $error;
+    }
+    respond(200, ['updated' => true, 'account' => public_user(current_user($pdo))]);
 }
 
 function admin_update_user(PDO $pdo, array $payload): void

@@ -135,13 +135,16 @@ async function requestApi(path, options = {}) {
         if (!item) throw new Error("Data akun di browser tidak ditemukan.");
         account.name = body.name || account.name;
         item.name = account.name;
+        if (Object.prototype.hasOwnProperty.call(body, "avatar")) {
+          account.avatar = body.avatar;
+          item.avatar = body.avatar;
+        }
+        if (Object.prototype.hasOwnProperty.call(body, "phone")) {
+          account.phone = body.phone;
+          item.phone = body.phone;
+        }
         if (body.password) {
-          if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 1024) {
-            throw new Error("Kata sandi minimal 8 karakter.");
-          }
-          Object.assign(item, await window.KosKuUtils.createPasswordCredential(body.password));
-          delete item.recoverySalt;
-          delete item.recoveryHash;
+          throw new Error("Perubahan kata sandi tersedia melalui chat admin.");
         }
         localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
         localStorage.setItem("kosku-static-account", JSON.stringify(account));
@@ -261,6 +264,7 @@ let activeOwnerThread = null;
 let chatRefreshTimer = null;
 let chatRefreshSequence = 0;
 let activeDetailPropertyId = null;
+let profileAvatarDraft = null;
 let voiceRecorder = null;
 let voiceStream = null;
 let voiceChunks = [];
@@ -380,28 +384,21 @@ function renderAccountNavigation() {
   }
   loginLink.hidden = true;
   const accountRole = account.role === "admin" ? "Admin" : tr(account.role === "pemilik" ? "auth.owner" : "auth.renter");
-  accountNav.textContent = `${account.name} · ${accountRole}`;
+  accountNav.replaceChildren();
+  const avatar = document.createElement("img");
+  avatar.className = "account-nav-avatar";
+  avatar.src = account.avatar || "owner-avatar.svg";
+  avatar.alt = "";
+  const label = document.createElement("span");
+  label.textContent = `${account.name} · ${accountRole}`;
+  accountNav.append(avatar, label);
+  accountNav.setAttribute("aria-label", tr("profile.open"));
   accountNav.hidden = false;
-  accountNav.onclick = async () => {
-    const name = window.prompt("Nama profil", account.name);
-    if (name === null) return;
-    const password = window.prompt("Kata sandi baru (kosongkan bila tidak diganti)") || "";
-    try {
-      await requestApi("api.php?action=account-update", {
-        method: "POST",
-        body: JSON.stringify({ name: name.trim(), ...(password ? { password } : {}) })
-      });
-      state.account = { ...account, name: name.trim() };
-      renderAccountNavigation();
-      showToast("Profil berhasil diperbarui.");
-    } catch (error) {
-      showToast(error instanceof Error ? error.message : "Profil gagal diperbarui.");
-    }
-  };
+  accountNav.onclick = openProfileDashboard;
   adminNav.hidden = account.role !== "admin";
   ownerListingsNav.hidden = account.role !== "pemilik";
   logoutButton.hidden = false;
-  logoutButton.addEventListener("click", () => {
+  logoutButton.onclick = () => {
     requestApi("api.php?action=logout", { method: "POST", body: "{}" })
       .then(() => {
         state.account = null;
@@ -411,9 +408,135 @@ function renderAccountNavigation() {
         console.error("Could not sign out of the KosKu account.", error);
         showToast(error instanceof Error ? error.message : "Tidak bisa keluar dari akun.");
       });
-  }, { once: true });
+  };
   ownerActions.forEach(button => { button.hidden = account.role !== "pemilik"; });
 }
+
+function setProfileAvatarPreview(avatar) {
+  document.querySelector("#profile-avatar-preview").src = avatar || "owner-avatar.svg";
+}
+
+function openProfileDashboard() {
+  const account = getSignedInAccount();
+  if (!account) return;
+  profileAvatarDraft = account.avatar || null;
+  document.querySelector("#profile-role").textContent = tr(
+    account.role === "pemilik" ? "auth.owner" : account.role === "admin" ? "admin.adminRole" : "auth.renter"
+  );
+  document.querySelector("#profile-form").reset();
+  document.querySelector("#profile-name").value = account.name || "";
+  document.querySelector("#profile-email").value = account.email || "";
+  document.querySelector("#profile-phone").value = account.phone || "";
+  const memberSince = account.createdAt ? new Date(account.createdAt) : null;
+  document.querySelector("#profile-member-since").textContent =
+    memberSince && Number.isFinite(memberSince.getTime())
+      ? memberSince.toLocaleDateString()
+      : tr("profile.memberUnknown");
+  setProfileAvatarPreview(profileAvatarDraft);
+  openModal("#profile-modal");
+}
+
+function compressProfilePhoto(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onerror = () => reject(new Error(tr("profile.photoReadError")));
+    reader.onload = () => {
+      const image = new Image();
+      image.onerror = () => reject(new Error(tr("profile.photoReadError")));
+      image.onload = () => {
+        const cropSize = Math.min(image.naturalWidth, image.naturalHeight);
+        const canvas = document.createElement("canvas");
+        canvas.width = 512;
+        canvas.height = 512;
+        const context = canvas.getContext("2d");
+        if (!context) {
+          reject(new Error(tr("profile.photoReadError")));
+          return;
+        }
+        context.drawImage(
+          image,
+          (image.naturalWidth - cropSize) / 2,
+          (image.naturalHeight - cropSize) / 2,
+          cropSize,
+          cropSize,
+          0,
+          0,
+          canvas.width,
+          canvas.height
+        );
+        const avatar = canvas.toDataURL("image/jpeg", 0.82);
+        if (avatar.length > 1_000_000) {
+          reject(new Error(tr("profile.photoTooLarge")));
+          return;
+        }
+        resolve(avatar);
+      };
+      image.src = String(reader.result);
+    };
+    reader.readAsDataURL(file);
+  });
+}
+
+document.querySelector("#profile-photo-input").addEventListener("change", async event => {
+  const input = event.currentTarget;
+  const file = input.files?.[0];
+  if (!file) return;
+  if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size > 5 * 1024 * 1024) {
+    showToast(tr("profile.photoInvalid"));
+    input.value = "";
+    return;
+  }
+  try {
+    profileAvatarDraft = await compressProfilePhoto(file);
+    setProfileAvatarPreview(profileAvatarDraft);
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : tr("profile.photoReadError"));
+  } finally {
+    input.value = "";
+  }
+});
+
+document.querySelector("#profile-remove-photo").addEventListener("click", () => {
+  profileAvatarDraft = null;
+  setProfileAvatarPreview(null);
+});
+
+document.querySelector("#profile-form").addEventListener("submit", async event => {
+  event.preventDefault();
+  const formData = new FormData(event.currentTarget);
+  const name = String(formData.get("name") || "").trim();
+  const phone = String(formData.get("phone") || "").trim();
+  if (name.length < 2 || name.length > 80) {
+    showToast(tr("profile.invalidName"));
+    return;
+  }
+  if (phone && !/^[+\d\s()-]{8,20}$/.test(phone)) {
+    showToast(tr("profile.invalidPhone"));
+    return;
+  }
+  const account = getSignedInAccount();
+  try {
+    const result = await requestApi("api.php?action=account-update", {
+      method: "POST",
+      body: JSON.stringify({
+        name,
+        phone,
+        avatar: profileAvatarDraft
+      })
+    });
+    state.account = result.account || {
+      ...account,
+      name,
+      phone,
+      avatar: profileAvatarDraft
+    };
+    renderAccountNavigation();
+    closeModal(document.querySelector("#profile-modal"));
+    showToast(tr("profile.saved"));
+  } catch (error) {
+    showToast(error instanceof Error ? error.message : tr("profile.saveError"));
+  }
+});
 
 function propertyCard(property) {
   const favorite = isFavorite(property.id);

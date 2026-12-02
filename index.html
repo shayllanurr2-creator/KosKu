@@ -9,10 +9,10 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="styles.css?v=3">
+  <link rel="stylesheet" href="styles.css?v=5">
   <script src="utils.js?v=2" defer></script>
-  <script src="i18n.js?v=6" defer></script>
-  <script src="app.js?v=5" defer></script>
+  <script src="i18n.js?v=8" defer></script>
+  <script src="app.js?v=7" defer></script>
 </head>
 <body>
   <header class="site-header">
@@ -237,6 +237,53 @@
         <p class="form-note" data-i18n="owner.localStorageNote">Data kos disimpan di database MySQL lokal pada komputer ini.</p>
       </form>
     </div>
+  </div>
+
+  <div class="modal-backdrop" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-title" hidden>
+    <section class="modal profile-modal">
+      <button class="modal-close" type="button" aria-label="Tutup profil" data-i18n-aria-label="profile.close">×</button>
+      <div class="profile-heading">
+        <span class="section-kicker" data-i18n="profile.kicker">AKUN SAYA</span>
+        <h2 id="profile-title" data-i18n="profile.title">Dashboard profil</h2>
+        <p data-i18n="profile.intro">Kelola informasi pribadi dan keamanan akunmu.</p>
+      </div>
+      <div class="profile-summary">
+        <div class="profile-photo-panel">
+          <img id="profile-avatar-preview" src="owner-avatar.svg" alt="" class="profile-avatar">
+          <label class="button button-outline profile-photo-change" for="profile-photo-input" data-i18n="profile.changePhoto">Ganti foto</label>
+          <input class="visually-hidden" id="profile-photo-input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="Pilih foto profil" data-i18n-aria-label="profile.selectPhoto">
+          <button class="profile-remove-photo" id="profile-remove-photo" type="button" data-i18n="profile.removePhoto">Hapus foto</button>
+        </div>
+        <div class="profile-account-card">
+          <span class="profile-card-label" data-i18n="profile.accountType">Jenis akun</span>
+          <strong id="profile-role"></strong>
+          <span class="profile-card-label" data-i18n="profile.memberSince">Bergabung sejak</span>
+          <strong id="profile-member-since"></strong>
+          <p data-i18n="profile.emailNote">Email akun tidak dapat diubah dari halaman ini.</p>
+        </div>
+      </div>
+      <form class="profile-form" id="profile-form">
+        <section class="profile-section">
+          <div class="profile-section-heading">
+            <h3 data-i18n="profile.personalTitle">Informasi pribadi</h3>
+            <p data-i18n="profile.personalDescription">Perbarui nama dan kontak yang terhubung ke akunmu.</p>
+          </div>
+          <label><span data-i18n="profile.name">Nama lengkap</span><input id="profile-name" name="name" type="text" required minlength="2" maxlength="80" autocomplete="name"></label>
+          <label><span data-i18n="profile.email">Email</span><input id="profile-email" name="email" type="email" readonly autocomplete="email"></label>
+          <label><span data-i18n="profile.phone">Nomor telepon / WhatsApp</span><input id="profile-phone" name="phone" type="tel" maxlength="20" autocomplete="tel" placeholder="Opsional"></label>
+          <button class="button button-primary profile-save" type="submit" data-i18n="profile.save">Simpan perubahan</button>
+        </section>
+      </form>
+      <section class="profile-security">
+        <section class="profile-section">
+          <div class="profile-section-heading">
+            <h3 data-i18n="profile.securityTitle">Keamanan akun</h3>
+            <p data-i18n="profile.securityDescription">Untuk mengubah kata sandi, hubungi admin melalui chat bantuan.</p>
+          </div>
+          <a class="button button-outline profile-save" href="login.html#support" data-i18n="profile.chatAdmin">Chat admin untuk ubah kata sandi</a>
+        </section>
+      </section>
+    </section>
   </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 </body>

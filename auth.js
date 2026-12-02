@@ -45,6 +45,9 @@ async function requestApi(path, body) {
         name: body.name,
         email: body.email,
         role: body.role,
+        avatar: null,
+        phone: "",
+        createdAt: new Date().toISOString(),
         ...await window.KosKuUtils.createPasswordCredential(body.password)
       };
       accounts.push(account);
@@ -53,7 +56,10 @@ async function requestApi(path, body) {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role
+        role: account.role,
+        avatar: account.avatar || null,
+        phone: account.phone || "",
+        createdAt: account.createdAt || ""
       }));
       return { ok: true };
     }
@@ -79,7 +85,10 @@ async function requestApi(path, body) {
           id: item.id,
           name: item.name,
           email: item.email,
-          role: item.role
+          role: item.role,
+          avatar: item.avatar || null,
+          phone: item.phone || "",
+          createdAt: item.createdAt || ""
         }));
         return { ok: true };
       }
@@ -87,7 +96,10 @@ async function requestApi(path, body) {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role
+        role: account.role,
+        avatar: account.avatar || null,
+        phone: account.phone || "",
+        createdAt: account.createdAt || ""
       }));
       return { ok: true };
     }
@@ -304,6 +316,10 @@ if (forgotButton && supportPanel) {
       submitButton.disabled = false;
     }
   });
+}
+
+if (forgotButton && window.location.hash === "#support") {
+  forgotButton.click();
 }
 
 const registrationForm = document.querySelector("#register-form");

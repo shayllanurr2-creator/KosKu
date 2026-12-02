@@ -170,6 +170,10 @@ if (forgotButton && forgotForm) {
   });
 }
 
+if (forgotButton && window.location.hash === "#support") {
+  forgotButton.click();
+}
+
 const registrationForm = document.querySelector("#register-form");
 if (registrationForm) {
   registrationForm.addEventListener("submit", async event => {
