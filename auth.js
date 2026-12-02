@@ -32,54 +32,20 @@ async function requestApi(path, body) {
     if (error.status) throw error;
     if (!path.includes("api.php")) throw error;
     const action = new URL(path, window.location.href).searchParams.get("action");
-    if (action === "password-reset-request" || action === "password-reset-confirm") {
-      const email = String(body.email || "").trim().toLowerCase();
-      if (!body.password || body.password.length < 8) throw new Error("Kata sandi baru minimal 8 karakter.");
-      const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
-      const item = Array.isArray(accounts) ? accounts.find(account => account.email === email) : null;
-      const recoveryCode = String(body.recoveryCode || "").replaceAll("-", "").toUpperCase();
-      if (!item?.recoverySalt || !item.recoveryHash ||
-        !await verifyStoredAccount({ passwordSalt: item.recoverySalt, passwordHash: item.recoveryHash }, recoveryCode)) {
-        throw new Error("Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.");
-      }
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(body.password), "PBKDF2", false, ["deriveBits"]);
-      const bits = await crypto.subtle.deriveBits({
-        name: "PBKDF2",
-        salt,
-        iterations: 120000,
-        hash: "SHA-256"
-      }, key, 256);
-      item.passwordSalt = btoa(String.fromCharCode(...salt));
-      item.passwordHash = btoa(String.fromCharCode(...new Uint8Array(bits)));
-      delete item.recoverySalt;
-      delete item.recoveryHash;
-      localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
-      return { reset: true };
+    if (action.startsWith("support-")) {
+      throw new Error("Chat dengan admin untuk bantuan sandi memerlukan koneksi ke server KosKu.");
     }
     if (action === "register") {
       const accounts = JSON.parse(localStorage.getItem("kosku-static-accounts") || "[]");
       if (!Array.isArray(accounts)) throw new Error(tr("auth.storageError"));
       if (accounts.some(account => account.email === body.email)) throw new Error("Email sudah digunakan.");
       if (!crypto.subtle) throw new Error(tr("auth.storageError"));
-      const salt = crypto.getRandomValues(new Uint8Array(16));
-      const key = await crypto.subtle.importKey("raw", new TextEncoder().encode(body.password), "PBKDF2", false, ["deriveBits"]);
-      const bits = await crypto.subtle.deriveBits({
-        name: "PBKDF2",
-        salt,
-        iterations: 120000,
-        hash: "SHA-256"
-      }, key, 256);
-      const recoveryCode = window.KosKuUtils.generateRecoveryCode();
-      const recoveryCredential = await window.KosKuUtils.createRecoveryCredential(recoveryCode);
       const account = {
         id: accounts.length + 1,
         name: body.name,
         email: body.email,
         role: body.role,
-        passwordSalt: btoa(String.fromCharCode(...salt)),
-        passwordHash: btoa(String.fromCharCode(...new Uint8Array(bits))),
-        ...recoveryCredential
+        ...await window.KosKuUtils.createPasswordCredential(body.password)
       };
       accounts.push(account);
       localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
@@ -87,10 +53,9 @@ async function requestApi(path, body) {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role,
-        hasRecoveryCode: true
+        role: account.role
       }));
-      return { ok: true, recoveryCode };
+      return { ok: true };
     }
     if (action === "login") {
       const account = await verifyLegacyAccount(body.email, body.password);
@@ -114,8 +79,7 @@ async function requestApi(path, body) {
           id: item.id,
           name: item.name,
           email: item.email,
-          role: item.role,
-          hasRecoveryCode: Boolean(item.recoverySalt && item.recoveryHash)
+          role: item.role
         }));
         return { ok: true };
       }
@@ -123,8 +87,7 @@ async function requestApi(path, body) {
         id: account.id,
         name: account.name,
         email: account.email,
-        role: account.role,
-        hasRecoveryCode: Boolean(account.recoverySalt && account.recoveryHash)
+        role: account.role
       }));
       return { ok: true };
     }
@@ -183,75 +146,163 @@ function showResetMessage(message) {
 }
 
 const forgotButton = document.querySelector("#forgot-password-button");
-const forgotForm = document.querySelector("#forgot-password-form");
+const supportPanel = document.querySelector("#forgot-password-form");
 const forgotClose = document.querySelector("#forgot-password-close");
+const supportStartForm = document.querySelector("#support-start-form");
+const supportConversation = document.querySelector("#support-conversation");
+const supportReplyForm = document.querySelector("#support-reply-form");
+const supportResetForm = document.querySelector("#support-reset-form");
+let activeSupportTicketId = "";
+let activeSupportEmail = "";
+let supportRefreshTimer = null;
 
-if (forgotButton && forgotForm) {
-  forgotButton.addEventListener("click", () => {
-    forgotForm.hidden = false;
-    document.querySelector("#login-form").hidden = true;
-    document.querySelector("#reset-email").value =
-      document.querySelector("#login-email").value || "";
-    document.querySelector("#reset-recovery-code").focus();
-  });
-  forgotClose?.addEventListener("click", () => {
-    forgotForm.hidden = true;
-    document.querySelector("#login-form").hidden = false;
-  });
-
-  forgotForm.addEventListener("submit", async event => {
-    event.preventDefault();
-    const email = String(forgotForm.elements.email.value).trim().toLowerCase();
-    const recoveryCode = String(forgotForm.elements.recoveryCode.value).trim().toUpperCase();
-    const password = forgotForm.elements.password.value;
-    const confirmPassword = forgotForm.elements.confirmPassword.value;
-    if (password.length < 8) {
-      showResetMessage("Kata sandi baru minimal 8 karakter.");
-      forgotForm.elements.password.focus();
-      return;
-    }
-    if (password !== confirmPassword) {
-      showResetMessage("Konfirmasi kata sandi tidak sama.");
-      forgotForm.elements.confirmPassword.focus();
-      return;
-    }
-    const confirmButton = document.querySelector("#confirm-reset-button");
-    confirmButton.disabled = true;
-    try {
-      await requestApi("api.php?action=password-reset-confirm", { email, recoveryCode, password });
-      showResetMessage(tr("auth.resetSuccess"));
-      forgotForm.reset();
-      document.querySelector("#login-email").value = email;
-      document.querySelector("#login-password").value = "";
-      forgotForm.hidden = true;
-      document.querySelector("#login-form").hidden = false;
-    } catch (error) {
-      showResetMessage(error instanceof Error ? error.message : tr("auth.recoveryCodeInvalid"));
-    } finally {
-      confirmButton.disabled = false;
-    }
-  });
+function supportTicketStorageKey(email) {
+  return `kosku-support-ticket:${email}`;
 }
 
-const recoveryCodePanel = document.querySelector("#recovery-code-panel");
-const recoveryCodeValue = document.querySelector("#recovery-code-value");
-if (recoveryCodePanel) {
-  const acknowledgeRecoveryCode = document.querySelector("#recovery-code-acknowledge");
-  const continueButton = document.querySelector("#continue-after-recovery");
-  acknowledgeRecoveryCode.addEventListener("change", () => {
-    continueButton.disabled = !acknowledgeRecoveryCode.checked;
+async function getSupportThread(ticketId) {
+  const response = await fetch(`api.php?action=support-thread&ticketId=${encodeURIComponent(ticketId)}`, {
+    credentials: "same-origin"
   });
-  document.querySelector("#copy-recovery-code").addEventListener("click", async () => {
-    try {
-      await navigator.clipboard.writeText(recoveryCodeValue.textContent);
-      document.querySelector("#recovery-code-message").textContent = tr("auth.recoveryCodeCopied");
-    } catch (error) {
-      console.error("Could not copy the recovery code.", error);
-      document.querySelector("#recovery-code-message").textContent = tr("auth.recoveryCodeCopyFailed");
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || tr("auth.supportLoadError"));
+  return result;
+}
+
+function renderSupportMessages(messages) {
+  const container = document.querySelector("#support-messages");
+  container.replaceChildren();
+  for (const message of messages) {
+    const bubble = document.createElement("article");
+    const senderType = ["admin", "system"].includes(message.sender) ? message.sender : "user";
+    bubble.className = `support-message support-message-${senderType}`;
+    const sender = document.createElement("strong");
+    sender.textContent = senderType === "admin" ? tr("auth.supportAdmin")
+      : senderType === "system" ? "KosKu" : tr("auth.supportYou");
+    const text = document.createElement("p");
+    text.textContent = String(message.text || "");
+    bubble.append(sender, text);
+    container.append(bubble);
+  }
+  container.scrollTop = container.scrollHeight;
+}
+
+async function refreshSupportThread() {
+  if (!activeSupportTicketId || supportPanel.hidden) return;
+  try {
+    const result = await getSupportThread(activeSupportTicketId);
+    renderSupportMessages(Array.isArray(result.messages) ? result.messages : []);
+    supportResetForm.hidden = !result.resetAvailable;
+  } catch (error) {
+    window.clearInterval(supportRefreshTimer);
+    supportRefreshTimer = null;
+    showResetMessage(error instanceof Error ? error.message : tr("auth.supportLoadError"));
+  }
+}
+
+function openSupportThread(ticketId, email) {
+  activeSupportTicketId = ticketId;
+  activeSupportEmail = email;
+  supportStartForm.hidden = true;
+  supportConversation.hidden = false;
+  void refreshSupportThread();
+  window.clearInterval(supportRefreshTimer);
+  supportRefreshTimer = window.setInterval(() => void refreshSupportThread(), 5000);
+}
+
+if (forgotButton && supportPanel) {
+  forgotButton.addEventListener("click", () => {
+    supportPanel.hidden = false;
+    document.querySelector("#login-form").hidden = true;
+    document.querySelector("#support-email").value = document.querySelector("#login-email").value || "";
+    showResetMessage("");
+    const email = document.querySelector("#support-email").value.trim().toLowerCase();
+    const savedTicket = email ? localStorage.getItem(supportTicketStorageKey(email)) : null;
+    if (savedTicket) {
+      openSupportThread(savedTicket, email);
+    } else {
+      supportStartForm.hidden = false;
+      supportConversation.hidden = true;
+      document.querySelector("#support-email").focus();
     }
   });
-  continueButton.addEventListener("click", () => {
-    window.location.href = "index.html";
+  forgotClose?.addEventListener("click", () => {
+    supportPanel.hidden = true;
+    document.querySelector("#login-form").hidden = false;
+    window.clearInterval(supportRefreshTimer);
+    supportRefreshTimer = null;
+  });
+
+  supportStartForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const email = String(supportStartForm.elements.email.value).trim().toLowerCase();
+    const message = String(supportStartForm.elements.message.value).trim();
+    const submitButton = supportStartForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      const result = await requestApi("api.php?action=support-create", { email, message });
+      localStorage.setItem(supportTicketStorageKey(email), result.ticketId);
+      supportStartForm.reset();
+      openSupportThread(result.ticketId, email);
+    } catch (error) {
+      showResetMessage(error instanceof Error ? error.message : tr("auth.supportSendError"));
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+
+  supportReplyForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const message = String(supportReplyForm.elements.message.value).trim();
+    const submitButton = supportReplyForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      await requestApi("api.php?action=support-message", {
+        ticketId: activeSupportTicketId,
+        message
+      });
+      supportReplyForm.reset();
+      await refreshSupportThread();
+    } catch (error) {
+      showResetMessage(error instanceof Error ? error.message : tr("auth.supportSendError"));
+    } finally {
+      submitButton.disabled = false;
+    }
+  });
+
+  supportResetForm.addEventListener("submit", async event => {
+    event.preventDefault();
+    const code = String(supportResetForm.elements.code.value).trim();
+    const password = supportResetForm.elements.password.value;
+    const confirmPassword = supportResetForm.elements.confirmPassword.value;
+    if (password !== confirmPassword) {
+      showResetMessage(tr("auth.passwordMismatch"));
+      supportResetForm.elements.confirmPassword.focus();
+      return;
+    }
+    const submitButton = supportResetForm.querySelector('[type="submit"]');
+    submitButton.disabled = true;
+    try {
+      await requestApi("api.php?action=support-reset-password", {
+        ticketId: activeSupportTicketId,
+        code,
+        password
+      });
+      localStorage.removeItem(supportTicketStorageKey(activeSupportEmail));
+      window.clearInterval(supportRefreshTimer);
+      supportRefreshTimer = null;
+      supportResetForm.reset();
+      supportPanel.hidden = true;
+      document.querySelector("#login-form").hidden = false;
+      document.querySelector("#login-email").value = activeSupportEmail;
+      document.querySelector("#login-password").value = "";
+      showAuthMessage(tr("auth.resetSuccess"));
+      document.querySelector("#login-password").focus();
+    } catch (error) {
+      showResetMessage(error instanceof Error ? error.message : tr("auth.supportResetError"));
+    } finally {
+      submitButton.disabled = false;
+    }
   });
 }
 
@@ -283,13 +334,6 @@ if (registrationForm) {
         role,
         password: password.value
       });
-      if (result.recoveryCode) {
-        recoveryCodeValue.textContent = result.recoveryCode;
-        registrationForm.hidden = true;
-        recoveryCodePanel.hidden = false;
-        document.querySelector("#copy-recovery-code").focus();
-        return;
-      }
       window.location.href = "index.html";
     } catch (error) {
       console.error("Could not create the KosKu account in the local SQL database.", error);
@@ -322,9 +366,6 @@ if (loginForm) {
               role: legacyAccount.role,
               password
             });
-            if (migratedAccount.recoveryCode) {
-              window.alert(`${tr("auth.recoveryCodeAlert")}\n\n${migratedAccount.recoveryCode}`);
-            }
             const accounts = JSON.parse(localStorage.getItem("kosku-accounts") || "[]");
             const remainingAccounts = accounts.filter(account => account.email !== email);
             if (remainingAccounts.length) localStorage.setItem("kosku-accounts", JSON.stringify(remainingAccounts));

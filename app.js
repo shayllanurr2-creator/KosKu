@@ -214,12 +214,17 @@ async function requestApi(path, options = {}) {
         if (!item) throw new Error("Data akun di browser tidak ditemukan.");
         account.name = body.name || account.name;
         item.name = account.name;
-        const recoveryCode = window.KosKuUtils.generateRecoveryCode();
-        Object.assign(item, await window.KosKuUtils.createRecoveryCredential(recoveryCode));
-        account.hasRecoveryCode = Boolean(item.recoverySalt && item.recoveryHash);
+        if (body.password) {
+          if (typeof body.password !== "string" || body.password.length < 8 || body.password.length > 1024) {
+            throw new Error("Kata sandi minimal 8 karakter.");
+          }
+          Object.assign(item, await window.KosKuUtils.createPasswordCredential(body.password));
+          delete item.recoverySalt;
+          delete item.recoveryHash;
+        }
         localStorage.setItem("kosku-static-accounts", JSON.stringify(accounts));
         localStorage.setItem("kosku-static-account", JSON.stringify(account));
-        return { updated: true, ...(recoveryCode ? { recoveryCode } : {}) };
+        return { updated: true };
       }
       if (action === "owner-delete-property" && options.method === "POST") {
         const body = JSON.parse(options.body || "{}");
@@ -453,26 +458,6 @@ function renderAccountNavigation() {
   accountNav.textContent = `${account.name} · ${accountRole}`;
   accountNav.hidden = false;
   accountNav.onclick = async () => {
-    if (!account.hasRecoveryCode) {
-      if (!window.confirm(tr("auth.recoveryCodeSetup"))) return;
-      try {
-        const result = await requestApi("api.php?action=account-update", {
-          method: "POST",
-          body: JSON.stringify({ name: account.name })
-        });
-        if (!result.recoveryCode) {
-          throw new Error("Kode pemulihan tidak berhasil dibuat. Coba lagi atau hubungi administrator.");
-        }
-        window.alert(`${tr("auth.recoveryCodeAlert")}\n\n${result.recoveryCode}`);
-        account.hasRecoveryCode = true;
-        state.account = { ...account, hasRecoveryCode: true };
-        renderAccountNavigation();
-        return;
-      } catch (error) {
-        showToast(error instanceof Error ? error.message : "Kode pemulihan gagal dibuat.");
-        return;
-      }
-    }
     const name = window.prompt("Nama profil", account.name);
     if (name === null) return;
     const password = window.prompt("Kata sandi baru (kosongkan bila tidak diganti)") || "";
@@ -481,10 +466,7 @@ function renderAccountNavigation() {
         method: "POST",
         body: JSON.stringify({ name: name.trim(), ...(password ? { password } : {}) })
       });
-      if (result.recoveryCode) {
-        window.alert(`${tr("auth.recoveryCodeAlert")}\n\n${result.recoveryCode}`);
-      }
-      state.account = { ...account, name: name.trim(), hasRecoveryCode: Boolean(result.recoveryCode) };
+      state.account = { ...account, name: name.trim() };
       renderAccountNavigation();
       showToast("Profil berhasil diperbarui.");
     } catch (error) {

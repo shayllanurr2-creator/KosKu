@@ -126,6 +126,33 @@ function renderReviews(reviews) {
   document.querySelector("#review-empty").hidden = reviews.length !== 0;
 }
 
+function renderSupportTickets(tickets) {
+  const container = document.querySelector("#support-ticket-list");
+  container.innerHTML = tickets.map(ticket => `
+    <article class="support-ticket">
+      <header class="support-ticket-heading">
+        <div><strong>${escapeHtml(ticket.email)}</strong><small>${escapeHtml(formatDate(ticket.createdAt))}</small></div>
+        <button class="admin-reject" type="button" data-issue-support-reset="${escapeHtml(ticket.ticketId)}">${translate("admin.issueResetCode")}</button>
+      </header>
+      <div class="support-ticket-messages">
+        ${(Array.isArray(ticket.messages) ? ticket.messages : []).map(message => `
+          <article class="support-ticket-message support-ticket-message-${message.sender === "admin" ? "admin" : message.sender === "system" ? "system" : "user"}">
+            <strong>${escapeHtml(message.sender === "admin" ? translate("admin.supportAdmin") : message.sender === "system" ? "KosKu" : translate("admin.supportUser"))}</strong>
+            <p>${escapeHtml(message.text || "")}</p>
+            <small>${escapeHtml(formatDate(message.sentAt))}</small>
+          </article>
+        `).join("")}
+      </div>
+      <form class="support-ticket-reply" data-support-reply="${escapeHtml(ticket.ticketId)}">
+        <label class="visually-hidden" for="support-reply-${escapeHtml(ticket.ticketId)}">${translate("admin.supportReply")}</label>
+        <textarea id="support-reply-${escapeHtml(ticket.ticketId)}" name="message" rows="2" maxlength="1000" required placeholder="${escapeHtml(translate("admin.supportReplyPlaceholder"))}"></textarea>
+        <button class="admin-approve" type="submit">${translate("admin.sendReply")}</button>
+      </form>
+    </article>
+  `).join("");
+  document.querySelector("#support-empty").hidden = tickets.length !== 0;
+}
+
 function renderDashboard(data) {
   dashboardData = data;
   adminCsrfToken = data.csrfToken;
@@ -141,6 +168,7 @@ function renderDashboard(data) {
   renderStats(data.stats);
   renderListings(data.properties, data.users);
   renderUsers(data.users);
+  renderSupportTickets(Array.isArray(data.supportTickets) ? data.supportTickets : []);
   renderReviews(data.reviews);
   document.querySelector("#admin-loading").hidden = true;
   document.querySelector("#admin-access").hidden = true;
@@ -246,6 +274,50 @@ document.querySelector("#review-rows").addEventListener("click", event => {
   const button = event.target.closest("[data-delete-review]");
   if (!button) return;
   void deleteAdminItem("admin-delete-review", button.dataset.deleteReview, translate("admin.reviewLabel"));
+});
+
+document.querySelector("#support-ticket-list").addEventListener("click", async event => {
+  const button = event.target.closest("[data-issue-support-reset]");
+  if (!button || !window.confirm(translate("admin.confirmSupportReset"))) return;
+  button.disabled = true;
+  try {
+    await requestAdminApi("admin-support-reset", {
+      method: "POST",
+      headers: { "X-Kosku-CSRF": adminCsrfToken },
+      body: JSON.stringify({ ticketId: button.dataset.issueSupportReset, csrfToken: adminCsrfToken })
+    });
+    await loadDashboard();
+    showAlert(translate("admin.supportResetIssued"), true);
+  } catch (error) {
+    showAlert(error.message || translate("admin.supportReplyFailed"));
+  } finally {
+    button.disabled = false;
+  }
+});
+
+document.querySelector("#support-ticket-list").addEventListener("submit", async event => {
+  const form = event.target.closest("[data-support-reply]");
+  if (!form) return;
+  event.preventDefault();
+  const submitButton = form.querySelector('[type="submit"]');
+  submitButton.disabled = true;
+  try {
+    await requestAdminApi("admin-support-reply", {
+      method: "POST",
+      headers: { "X-Kosku-CSRF": adminCsrfToken },
+      body: JSON.stringify({
+        ticketId: form.dataset.supportReply,
+        message: String(form.elements.message.value).trim(),
+        csrfToken: adminCsrfToken
+      })
+    });
+    await loadDashboard();
+    showAlert(translate("admin.supportReplySent"), true);
+  } catch (error) {
+    showAlert(error.message || translate("admin.supportReplyFailed"));
+  } finally {
+    submitButton.disabled = false;
+  }
 });
 
 document.querySelector("#admin-logout").addEventListener("click", async () => {

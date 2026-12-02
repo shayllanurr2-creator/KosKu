@@ -38,6 +38,7 @@
       <a class="admin-side-link is-active" href="#overview"><span aria-hidden="true">◫</span> <span data-i18n="admin.overview">Ringkasan</span></a>
       <a class="admin-side-link" href="#listings"><span aria-hidden="true">⌂</span> <span data-i18n="admin.listings">Listing kos</span></a>
       <a class="admin-side-link" href="#users"><span aria-hidden="true">♙</span> <span data-i18n="admin.users">Pengguna</span></a>
+      <a class="admin-side-link" href="#support"><span aria-hidden="true">✉</span> <span data-i18n="admin.support">Chat bantuan</span></a>
       <a class="admin-side-link" href="#reviews"><span aria-hidden="true">☆</span> <span data-i18n="admin.reviews">Ulasan</span></a>
       <div class="admin-sidebar-note" data-i18n="admin.sidebarNote">Dashboard hanya dapat diakses akun dengan peran admin.</div>
     </aside>
@@ -97,6 +98,14 @@
             </table>
           </div>
           <p class="admin-empty" id="user-empty" hidden data-i18n="admin.noUsers">Belum ada pengguna terdaftar.</p>
+        </section>
+
+        <section class="admin-panel" id="support">
+          <div class="admin-panel-heading">
+            <div><span class="admin-panel-kicker" data-i18n="admin.supportKicker">BANTUAN AKUN</span><h2 data-i18n="admin.support">Chat bantuan</h2><p data-i18n="admin.supportDescription">Balas permintaan pengguna. Verifikasi identitas sebelum menerbitkan kode reset; jangan meminta kata sandi.</p></div>
+          </div>
+          <div class="support-ticket-list" id="support-ticket-list"></div>
+          <p class="admin-empty" id="support-empty" hidden data-i18n="admin.noSupport">Belum ada pesan bantuan.</p>
         </section>
 
         <section class="admin-panel" id="reviews">

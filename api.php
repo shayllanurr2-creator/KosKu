@@ -2,6 +2,7 @@
 declare(strict_types=1);
 
 const DATA_KEYS = ['kosku-properties', 'kosku-favorites', 'kosku-reviews', 'kosku-chats'];
+const SUPPORT_DATA_KEY = 'kosku-support';
 
 final class ApiError extends RuntimeException
 {
@@ -77,7 +78,7 @@ function current_user(?PDO $pdo = null): ?array
     }
 
     $statement = ($pdo ?? database())->prepare(
-        'SELECT id, name, email, role, blocked_at AS blockedAt, recovery_code_hash, created_at AS createdAt FROM users WHERE id = ?'
+        'SELECT id, name, email, role, blocked_at AS blockedAt, created_at AS createdAt FROM users WHERE id = ?'
     );
     $statement->execute([(int)$userId]);
     $user = $statement->fetch();
@@ -122,7 +123,6 @@ function public_user(array $user): array
         'name' => $user['name'],
         'role' => $user['role'],
         'createdAt' => $user['createdAt'],
-        'hasRecoveryCode' => !empty($user['recovery_code_hash']),
     ];
 }
 
@@ -297,6 +297,74 @@ function save_shared_data(PDO $pdo, string $key, array $data): void
     $statement->execute(['shared', $key, $json]);
 }
 
+function validate_support_ticket_id($value): string
+{
+    if (!is_string($value) || !preg_match('/^[a-f0-9]{32}$/', $value)) {
+        throw new ApiError(400, 'Percakapan bantuan tidak valid.');
+    }
+    return $value;
+}
+
+function read_support_ticket(PDO $pdo, string $ticketId, bool $forUpdate = false): array
+{
+    $sql = 'SELECT value_json FROM app_data WHERE owner_key = ? AND data_key = ?';
+    if ($forUpdate) {
+        $sql .= ' FOR UPDATE';
+    }
+    $statement = $pdo->prepare($sql);
+    $statement->execute(['support:' . $ticketId, SUPPORT_DATA_KEY]);
+    $row = $statement->fetch();
+    $ticket = $row ? json_decode($row['value_json'], true) : null;
+    if (!is_array($ticket) || !is_array($ticket['messages'] ?? null)) {
+        throw new ApiError(404, 'Percakapan bantuan tidak ditemukan.');
+    }
+    return $ticket;
+}
+
+function save_support_ticket(PDO $pdo, string $ticketId, array $ticket): void
+{
+    $encoded = json_encode($ticket, JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    if ($encoded === false || strlen($encoded) > 500_000) {
+        throw new ApiError(413, 'Percakapan bantuan terlalu besar.');
+    }
+    save_app_data($pdo, 'support:' . $ticketId, SUPPORT_DATA_KEY, $ticket);
+}
+
+function support_reset_available(array $ticket): bool
+{
+    return isset($ticket['resetCodeHash'], $ticket['resetExpiresAt']) &&
+        is_string($ticket['resetCodeHash']) &&
+        is_string($ticket['resetExpiresAt']) &&
+        strtotime($ticket['resetExpiresAt']) > time();
+}
+
+function support_ticket_list(PDO $pdo): array
+{
+    $statement = $pdo->prepare(
+        'SELECT owner_key, value_json FROM app_data
+         WHERE owner_key LIKE ? AND data_key = ?
+         ORDER BY updated_at DESC LIMIT 200'
+    );
+    $statement->execute(['support:%', SUPPORT_DATA_KEY]);
+    $tickets = [];
+    while ($row = $statement->fetch()) {
+        $ticketId = substr((string)$row['owner_key'], strlen('support:'));
+        $ticket = json_decode($row['value_json'], true);
+        if (!preg_match('/^[a-f0-9]{32}$/', $ticketId) ||
+            !is_array($ticket) || !is_array($ticket['messages'] ?? null)) {
+            continue;
+        }
+        $tickets[] = [
+            'ticketId' => $ticketId,
+            'email' => (string)($ticket['email'] ?? ''),
+            'createdAt' => (string)($ticket['createdAt'] ?? ''),
+            'messages' => $ticket['messages'],
+            'resetAvailable' => support_reset_available($ticket),
+        ];
+    }
+    return $tickets;
+}
+
 function admin_dashboard(PDO $pdo): void
 {
     $account = require_admin($pdo);
@@ -345,7 +413,178 @@ function admin_dashboard(PDO $pdo): void
         'users' => $users,
         'properties' => array_values(array_reverse($properties)),
         'reviews' => array_slice($reviewRows, 0, 200),
+        'supportTickets' => support_ticket_list($pdo),
     ]);
+}
+
+function create_support_ticket(PDO $pdo, array $payload): void
+{
+    $email = strtolower(trim((string)($payload['email'] ?? '')));
+    $message = $payload['message'] ?? null;
+    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
+        throw new ApiError(400, 'Alamat email akun tidak valid.');
+    }
+    if (!is_string($message) || trim($message) === '' || mb_strlen(trim($message)) > 1_000) {
+        throw new ApiError(400, 'Pesan harus diisi dan maksimal 1.000 karakter.');
+    }
+    check_auth_attempts($pdo, $email);
+    record_auth_attempt($pdo, $email);
+    $ticketId = bin2hex(random_bytes(16));
+    $ticket = [
+        'email' => $email,
+        'createdAt' => gmdate('c'),
+        'messages' => [[
+            'sender' => 'user',
+            'text' => trim($message),
+            'sentAt' => gmdate('c'),
+        ]],
+    ];
+    save_support_ticket($pdo, $ticketId, $ticket);
+    respond(201, ['ticketId' => $ticketId, 'messages' => $ticket['messages'], 'resetAvailable' => false]);
+}
+
+function support_thread(PDO $pdo): void
+{
+    $ticketId = validate_support_ticket_id($_GET['ticketId'] ?? null);
+    $ticket = read_support_ticket($pdo, $ticketId);
+    respond(200, [
+        'messages' => $ticket['messages'],
+        'resetAvailable' => support_reset_available($ticket),
+    ]);
+}
+
+function send_support_message(PDO $pdo, array $payload): void
+{
+    $ticketId = validate_support_ticket_id($payload['ticketId'] ?? null);
+    $message = $payload['message'] ?? null;
+    if (!is_string($message) || trim($message) === '' || mb_strlen(trim($message)) > 1_000) {
+        throw new ApiError(400, 'Pesan harus diisi dan maksimal 1.000 karakter.');
+    }
+    $account = current_user($pdo);
+    if ($account && $account['role'] === 'admin') {
+        throw new ApiError(403, 'Balas pesan dukungan melalui dashboard admin.');
+    }
+    $pdo->beginTransaction();
+    try {
+        $ticket = read_support_ticket($pdo, $ticketId, true);
+        check_auth_attempts($pdo, (string)$ticket['email']);
+        record_auth_attempt($pdo, (string)$ticket['email']);
+        $ticket['messages'][] = [
+            'sender' => 'user',
+            'text' => trim($message),
+            'sentAt' => gmdate('c'),
+        ];
+        save_support_ticket($pdo, $ticketId, $ticket);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+    respond(201, ['sent' => true]);
+}
+
+function admin_support_reply(PDO $pdo, array $payload): void
+{
+    require_admin($pdo);
+    verify_admin_csrf($payload);
+    $ticketId = validate_support_ticket_id($payload['ticketId'] ?? null);
+    $message = $payload['message'] ?? null;
+    if (!is_string($message) || trim($message) === '' || mb_strlen(trim($message)) > 1_000) {
+        throw new ApiError(400, 'Balasan harus diisi dan maksimal 1.000 karakter.');
+    }
+    $pdo->beginTransaction();
+    try {
+        $ticket = read_support_ticket($pdo, $ticketId, true);
+        $ticket['messages'][] = [
+            'sender' => 'admin',
+            'text' => trim($message),
+            'sentAt' => gmdate('c'),
+        ];
+        save_support_ticket($pdo, $ticketId, $ticket);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+    respond(201, ['sent' => true]);
+}
+
+function admin_issue_support_reset(PDO $pdo, array $payload): void
+{
+    require_admin($pdo);
+    verify_admin_csrf($payload);
+    $ticketId = validate_support_ticket_id($payload['ticketId'] ?? null);
+    $pdo->beginTransaction();
+    try {
+        $ticket = read_support_ticket($pdo, $ticketId, true);
+        $userStatement = $pdo->prepare('SELECT id FROM users WHERE email = ?');
+        $userStatement->execute([(string)$ticket['email']]);
+        if (!$userStatement->fetch()) {
+            throw new ApiError(404, 'Tidak ada akun terdaftar dengan email percakapan ini.');
+        }
+        $code = str_pad((string)random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        $ticket['resetCodeHash'] = password_hash($code, PASSWORD_DEFAULT);
+        $ticket['resetExpiresAt'] = gmdate('c', time() + 900);
+        $ticket['messages'][] = [
+            'sender' => 'admin',
+            'text' => 'Admin memberikan kode reset sekali pakai: ' . $code . '. Kode berlaku 15 menit. Jika Anda tidak meminta reset, abaikan pesan ini.',
+            'sentAt' => gmdate('c'),
+        ];
+        save_support_ticket($pdo, $ticketId, $ticket);
+        $pdo->commit();
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+    respond(201, ['issued' => true]);
+}
+
+function support_reset_password(PDO $pdo, array $payload): void
+{
+    $ticketId = validate_support_ticket_id($payload['ticketId'] ?? null);
+    $code = $payload['code'] ?? null;
+    $password = $payload['password'] ?? null;
+    if (!is_string($code) || !preg_match('/^\d{6}$/', $code)) {
+        throw new ApiError(400, 'Kode reset harus terdiri dari 6 angka.');
+    }
+    if (!is_string($password) || strlen($password) < 8 || strlen($password) > 1024) {
+        throw new ApiError(400, 'Kata sandi baru minimal 8 karakter.');
+    }
+    $ticket = read_support_ticket($pdo, $ticketId);
+    $email = (string)($ticket['email'] ?? '');
+    check_auth_attempts($pdo, $email);
+    $invalidCode = false;
+    $pdo->beginTransaction();
+    try {
+        $ticket = read_support_ticket($pdo, $ticketId, true);
+        if (!support_reset_available($ticket) ||
+            !password_verify($code, (string)$ticket['resetCodeHash'])) {
+            record_auth_attempt($pdo, $email);
+            $pdo->commit();
+            $invalidCode = true;
+        } else {
+            $update = $pdo->prepare('UPDATE users SET password_hash = ?, recovery_code_hash = NULL WHERE email = ?');
+            $update->execute([password_hash($password, PASSWORD_DEFAULT), $email]);
+            if ($update->rowCount() !== 1) {
+                throw new ApiError(404, 'Akun dengan email tersebut tidak ditemukan.');
+            }
+            unset($ticket['resetCodeHash'], $ticket['resetExpiresAt']);
+            $ticket['messages'][] = [
+                'sender' => 'system',
+                'text' => 'Kata sandi berhasil diubah. Silakan masuk dengan kata sandi baru.',
+                'sentAt' => gmdate('c'),
+            ];
+            save_support_ticket($pdo, $ticketId, $ticket);
+            $pdo->commit();
+        }
+    } catch (Throwable $error) {
+        if ($pdo->inTransaction()) $pdo->rollBack();
+        throw $error;
+    }
+    if ($invalidCode) {
+        throw new ApiError(400, 'Kode reset salah atau sudah kedaluwarsa. Minta bantuan admin kembali.');
+    }
+    respond(200, ['reset' => true]);
 }
 
 function admin_review_property(PDO $pdo, array $payload): void
@@ -814,18 +1053,13 @@ function account_update(PDO $pdo, array $payload): void
         $updates[] = 'password_hash = ?';
         $params[] = password_hash($password, PASSWORD_DEFAULT);
     }
-    $recoveryCode = create_recovery_code();
-    $updates[] = 'recovery_code_hash = ?';
-    $params[] = $recoveryCode['hash'];
     if (!$updates) {
         throw new ApiError(400, 'Tidak ada perubahan profil.');
     }
     $params[] = (int)$account['id'];
     $statement = $pdo->prepare('UPDATE users SET ' . implode(', ', $updates) . ' WHERE id = ?');
     $statement->execute($params);
-    $response = ['updated' => true];
-    $response['recoveryCode'] = $recoveryCode['code'];
-    respond(200, $response);
+    respond(200, ['updated' => true]);
 }
 
 function admin_update_user(PDO $pdo, array $payload): void
@@ -1114,60 +1348,6 @@ function owner_reply(PDO $pdo, array $payload): void
     respond(201, ['delivered' => true, 'message' => $reply]);
 }
 
-function request_password_reset(PDO $pdo, array $payload): void
-{
-    $email = strtolower(trim((string)($payload['email'] ?? '')));
-    $recoveryCode = $payload['recoveryCode'] ?? null;
-    $password = $payload['password'] ?? null;
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($email) > 254) {
-        throw new ApiError(400, 'Alamat email tidak valid.');
-    }
-    if (!is_string($password) || strlen($password) < 8 || strlen($password) > 1024) {
-        throw new ApiError(400, 'Kata sandi baru minimal 8 karakter.');
-    }
-    check_auth_attempts($pdo, $email);
-    if (!is_string($recoveryCode) || !preg_match('/^[a-f0-9]{32}$/i', str_replace('-', '', $recoveryCode))) {
-        record_auth_attempt($pdo, $email);
-        throw new ApiError(401, 'Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.');
-    }
-    $statement = $pdo->prepare('SELECT id, recovery_code_hash FROM users WHERE email = ?');
-    $statement->execute([$email]);
-    $user = $statement->fetch();
-    $normalizedCode = strtoupper(str_replace('-', '', $recoveryCode));
-    if (!$user || !$user['recovery_code_hash'] || !password_verify($normalizedCode, $user['recovery_code_hash'])) {
-        record_auth_attempt($pdo, $email);
-        throw new ApiError(401, 'Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.');
-    }
-    $update = $pdo->prepare(
-        'UPDATE users SET password_hash = ?, recovery_code_hash = NULL
-         WHERE id = ? AND recovery_code_hash = ?'
-    );
-    $update->execute([
-        password_hash($password, PASSWORD_DEFAULT),
-        (int)$user['id'],
-        $user['recovery_code_hash'],
-    ]);
-    if ($update->rowCount() !== 1) {
-        record_auth_attempt($pdo, $email);
-        throw new ApiError(401, 'Email atau kode pemulihan salah. Kode hanya dapat digunakan satu kali.');
-    }
-    respond(200, ['reset' => true]);
-}
-
-function create_recovery_code(): array
-{
-    $code = strtoupper(bin2hex(random_bytes(16)));
-    return [
-        'code' => implode('-', str_split($code, 4)),
-        'hash' => password_hash($code, PASSWORD_DEFAULT),
-    ];
-}
-
-function confirm_password_reset(PDO $pdo, array $payload): void
-{
-    request_password_reset($pdo, $payload);
-}
-
 function handle_request(): void
 {
     $pdo = database();
@@ -1239,6 +1419,9 @@ function handle_request(): void
     if ($method === 'GET' && $action === 'chat-thread') {
         get_chat_thread($pdo);
     }
+    if ($method === 'GET' && $action === 'support-thread') {
+        support_thread($pdo);
+    }
 
     if ($method === 'PUT' && $action === 'data') {
         $key = (string)($_GET['key'] ?? '');
@@ -1303,6 +1486,21 @@ function handle_request(): void
     if ($action === 'owner-reply') {
         owner_reply($pdo, $payload);
     }
+    if ($action === 'support-create') {
+        create_support_ticket($pdo, $payload);
+    }
+    if ($action === 'support-message') {
+        send_support_message($pdo, $payload);
+    }
+    if ($action === 'support-reset-password') {
+        support_reset_password($pdo, $payload);
+    }
+    if ($action === 'admin-support-reply') {
+        admin_support_reply($pdo, $payload);
+    }
+    if ($action === 'admin-support-reset') {
+        admin_issue_support_reset($pdo, $payload);
+    }
     if ($action === 'owner-update-property') {
         owner_update_property($pdo, $payload);
     }
@@ -1315,13 +1513,6 @@ function handle_request(): void
     }
     if ($action === 'account-update') {
         account_update($pdo, $payload);
-    }
-
-    if ($action === 'password-reset-request') {
-        request_password_reset($pdo, $payload);
-    }
-    if ($action === 'password-reset-confirm') {
-        confirm_password_reset($pdo, $payload);
     }
 
     if ($action === 'register') {
@@ -1344,9 +1535,8 @@ function handle_request(): void
         }
 
         $clientId = client_id($payload);
-        $recoveryCode = create_recovery_code();
         $statement = $pdo->prepare(
-            'INSERT INTO users (name, email, role, password_hash, recovery_code_hash) VALUES (?, ?, ?, ?, ?)'
+            'INSERT INTO users (name, email, role, password_hash) VALUES (?, ?, ?, ?)'
         );
         try {
             $statement->execute([
@@ -1354,7 +1544,6 @@ function handle_request(): void
                 $email,
                 $role,
                 password_hash($password, PASSWORD_DEFAULT),
-                $recoveryCode['hash'],
             ]);
         } catch (PDOException $error) {
             if ($error->getCode() === '23000') {
@@ -1367,7 +1556,7 @@ function handle_request(): void
         migrate_client_data($pdo, $clientId, $userId);
         new_session($userId);
         $user = current_user($pdo);
-        respond(201, ['account' => public_user($user), 'recoveryCode' => $recoveryCode['code']]);
+        respond(201, ['account' => public_user($user)]);
     }
 
     if ($action === 'login') {

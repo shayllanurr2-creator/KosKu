@@ -65,29 +65,14 @@
           <button class="button button-primary auth-submit" type="submit" data-i18n="nav.login">Masuk</button>
           <p class="auth-message" id="auth-message" role="status" aria-live="polite"></p>
         </form>
-        <form class="auth-form forgot-password-panel" id="forgot-password-form" hidden>
+        <section class="auth-form forgot-password-panel" id="forgot-password-form" hidden>
           <div class="forgot-password-heading">
-            <strong>Lupa kata sandi</strong>
+            <strong data-i18n="auth.supportTitle">Chat admin untuk bantuan sandi</strong>
             <button type="button" id="forgot-password-close" aria-label="Tutup reset kata sandi">×</button>
           </div>
-          <label for="reset-email">Email akun</label>
-          <input id="reset-email" name="email" type="email" autocomplete="email" placeholder="nama@email.com" required>
-          <label for="reset-recovery-code" data-i18n="auth.recoveryCode">Kode pemulihan</label>
-          <input id="reset-recovery-code" name="recoveryCode" type="text" inputmode="text" autocapitalize="characters" autocomplete="off" spellcheck="false" maxlength="39" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" required>
-          <label for="reset-password">Kata sandi baru</label>
-          <div class="password-field">
-            <input id="reset-password" name="password" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Minimal 8 karakter" required>
-            <button class="password-toggle" type="button" data-password-toggle="reset-password" aria-label="Tampilkan kata sandi">Lihat</button>
-          </div>
-          <label for="reset-password-confirm">Konfirmasi kata sandi baru</label>
-          <div class="password-field">
-            <input id="reset-password-confirm" name="confirmPassword" type="password" minlength="8" maxlength="1024" autocomplete="new-password" placeholder="Ulangi kata sandi" required>
-            <button class="password-toggle" type="button" data-password-toggle="reset-password-confirm" aria-label="Tampilkan kata sandi">Lihat</button>
-          </div>
-          <button class="button button-primary auth-submit" id="confirm-reset-button" type="submit">Ubah kata sandi</button>
-          <p class="auth-message" id="reset-message" role="status" aria-live="polite"></p>
-        </form>
-        <button class="forgot-password-link forgot-password-above-switch" id="forgot-password-button" type="button">Lupa kata sandi?</button>
+          <p class="auth-message" id="reset-message" role="status" aria-live="polite" data-i18n="auth.supportStaticUnavailable">Chat admin dan reset sandi memerlukan versi PHP KosKu yang terhubung ke server. GitHub Pages hanya menyediakan versi statis.</p>
+        </section>
+        <button class="forgot-password-link forgot-password-above-switch" id="forgot-password-button" type="button" data-i18n="auth.forgotPassword">Lupa kata sandi? Chat admin</button>
         <p class="auth-switch"><span data-i18n="auth.noAccount">Belum punya akun?</span> <a href="register.html" data-i18n="auth.registerNow">Daftar sekarang</a></p>
       </div>
     </section>
