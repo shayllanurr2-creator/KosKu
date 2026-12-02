@@ -225,6 +225,7 @@ h1, h2, h3, p { margin-top: 0; }
 .review-form input[name="author"]:focus, .review-form textarea:focus { border-color: #70b7c5; box-shadow: 0 0 0 3px var(--green-light); }
 .review-submit { width: 100%; }
 .review-prototype-note { margin: -4px 0 0; color: var(--muted); font-size: 9px; line-height: 1.5; text-align: center; }
+.chat-unavailable-note { margin: 18px 0 0; padding: 11px 13px; border: 1px solid #eadfcf; border-radius: 9px; background: #fff8ed; color: #806344; font-size: 11px; line-height: 1.55; }
 .contact-owner { width: 100%; margin-top: 22px; color: white; background: #087e9b; border: 0; }
 .contact-owner:hover { background: #07546b; }
 .chat-modal { width: min(100%, 480px); height: min(680px, calc(100vh - 48px)); min-height: 420px; display: flex; flex-direction: column; overflow: hidden; }
@@ -508,6 +509,7 @@ h1, h2, h3, p { margin-top: 0; }
 :root[data-theme="dark"] .chat-attachment-button { color: #b7c8ce; }
 :root[data-theme="dark"] .chat-attachment-button:hover { color: #8bd8e4; background: #21414b; }
 :root[data-theme="dark"] .chat-notice { color: #f0d7b6; background: #473b2b; }
+:root[data-theme="dark"] .chat-unavailable-note { border-color: #5a4934; color: #f0d7b6; background: #342b20; }
 :root[data-theme="dark"] .auth-demo-note { color: #bac8cd; background: #1d2b32; }
 :root[data-theme="dark"] .auth-message { color: #f0d7b6; background: #473b2b; }
 :root[data-theme="dark"] .modal-close { color: #e7eef1; background: rgba(29,43,50,.94); }

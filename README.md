@@ -25,7 +25,7 @@ Dashboard menampilkan ringkasan akun, pemilik, listing yang menunggu persetujuan
 
 Akun memakai `password_hash` PHP. Pengguna yang lupa kata sandi dapat mengirim permintaan melalui chat admin di halaman masuk. Admin harus memverifikasi identitas pemilik akun sebelum menerbitkan kode reset sekali pakai yang berlaku 15 menit. Pengguna yang masih masuk tetap dapat mengganti kata sandi dari menu profil.
 
-Listing dan ulasan dibagikan oleh website ini; favorit serta chat tersimpan per akun/browser. Pada hosting PHP/MySQL, percakapan mendukung balasan dua arah dan diperbarui setiap lima detik saat chat terbuka. Foto dan voice note disimpan sebagai media inline dengan batas ukuran; berbagi lokasi memerlukan HTTPS dan izin lokasi browser. Chat lintas akun tidak tersedia pada GitHub Pages yang statis.
+Listing dan ulasan dibagikan oleh website ini; favorit serta chat tersimpan per akun/browser. Pada hosting PHP/MySQL, percakapan mendukung balasan dua arah dan diperbarui setiap lima detik saat chat terbuka. Chat hanya dapat dimulai pada listing yang terhubung ke akun pemilik terdaftar. Foto dan voice note disimpan sebagai media inline dengan batas ukuran; berbagi lokasi memerlukan HTTPS dan izin lokasi browser. Chat lintas akun tidak tersedia pada GitHub Pages yang statis.
 
 ## Deploy statis ke GitHub Pages
 

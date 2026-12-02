@@ -650,7 +650,6 @@ function add_review(PDO $pdo, array $payload): void
     $pdo->beginTransaction();
     try {
         $properties = read_shared_data($pdo, 'kosku-properties', true);
-        $builtInPropertyIds = [];
         $propertyOwnerId = null;
         foreach ($properties as $property) {
             if (is_array($property) && (string)($property['id'] ?? '') === (string)$propertyId) {
@@ -662,14 +661,7 @@ function add_review(PDO $pdo, array $payload): void
             }
         }
         if ($propertyOwnerId === null) {
-            if (!is_string($propertyId) && !is_int($propertyId)) {
-                throw new ApiError(404, 'Listing tidak ditemukan.');
-            }
-            $builtInId = filter_var($propertyId, FILTER_VALIDATE_INT);
-            if ($builtInId === false || $builtInId < 1 || $builtInId > 12) {
-                throw new ApiError(404, 'Listing tidak ditemukan.');
-            }
-            $propertyOwnerId = 'listing:' . $builtInId;
+            throw new ApiError(404, 'Listing tidak ditemukan.');
         }
 
         $reviews = read_shared_data($pdo, 'kosku-reviews', true);

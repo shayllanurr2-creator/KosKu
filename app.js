@@ -1,82 +1,3 @@
-const properties = [
-  {
-    id: 1, name: "Kost Putri Amara", location: "Rawamangun", address: "Jl. Pemuda No. 18, Rawamangun, Jakarta Timur",
-    price: 1250000, type: "Putri", amenities: ["Wi-Fi", "Kamar mandi dalam", "AC"], distance: "5 menit ke UNJ",
-    image: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85",
-    description: "Kamar nyaman dan bersih di lingkungan yang aman. Dekat dengan kampus UNJ, halte bus, dan berbagai tempat makan. Tersedia area bersama dan dapur."
-  },
-  {
-    id: 2, name: "Kost Green House", location: "Tebet", address: "Jl. Tebet Barat Dalam IV, Jakarta Selatan",
-    price: 1800000, type: "Campur", amenities: ["Wi-Fi", "AC", "Parkir"], distance: "8 menit ke Universitas Sahid",
-    image: "https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=900&q=85",
-    description: "Hunian modern dengan suasana tenang dan banyak area hijau. Akses mudah ke transportasi umum, minimarket, dan kawasan kuliner Tebet."
-  },
-  {
-    id: 3, name: "Pondok Mahasiswa 27", location: "Depok", address: "Jl. Margonda Raya No. 27, Beji, Depok",
-    price: 950000, type: "Putra", amenities: ["Wi-Fi", "Kamar mandi dalam", "Lemari"], distance: "7 menit ke Universitas Indonesia",
-    image: "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=900&q=85",
-    description: "Pilihan hemat untuk mahasiswa UI. Setiap kamar memiliki kamar mandi pribadi, lemari pakaian, dan akses internet. Lingkungan ramah dan terjaga."
-  },
-  {
-    id: 4, name: "Kost D'Paragon Cempaka", location: "Cempaka Putih", address: "Jl. Cempaka Putih Tengah, Jakarta Pusat",
-    price: 2200000, type: "Putra", amenities: ["Wi-Fi", "AC", "Kamar mandi dalam"], distance: "10 menit ke YARSI",
-    image: "https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=900&q=85",
-    description: "Kamar berfurnitur lengkap dengan AC dan kamar mandi dalam. Berada di lokasi strategis dengan akses cepat ke kampus dan pusat perbelanjaan."
-  },
-  {
-    id: 5, name: "Kost Taman Melati", location: "Rawamangun", address: "Jl. Sunan Giri No. 12, Rawamangun, Jakarta Timur",
-    price: 1500000, type: "Putri", amenities: ["Wi-Fi", "Parkir", "Dapur bersama"], distance: "6 menit ke UNJ",
-    image: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85",
-    description: "Kos putri dengan taman kecil yang asri. Tersedia dapur bersama, area parkir, dan ruang santai. Dekat dengan kampus serta fasilitas umum."
-  },
-  {
-    id: 6, name: "Paviliun 88", location: "Pancoran", address: "Jl. Duren Tiga Raya No. 88, Pancoran, Jakarta Selatan",
-    price: 1950000, type: "Campur", amenities: ["Wi-Fi", "Kamar mandi dalam", "Parkir"], distance: "12 menit ke Universitas Trilogi",
-    image: "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=900&q=85",
-    description: "Paviliun nyaman dengan kamar luas dan fasilitas lengkap. Memiliki area komunal, parkir motor, serta akses mudah ke TransJakarta."
-  },
-  {
-    id: 7, name: "Kost Puri Nusa", location: "Depok", address: "Jl. Margonda Raya, Pondok Cina, Depok",
-    price: 1350000, type: "Putri", amenities: ["Wi-Fi", "AC", "Kamar mandi dalam"], distance: "5 menit ke Universitas Indonesia",
-    image: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85",
-    description: "Kos putri dekat Stasiun Pondok Cina dan Universitas Indonesia. Kamar dilengkapi AC dan kamar mandi dalam, dengan akses keamanan 24 jam."
-  },
-  {
-    id: 8, name: "Kost Arunika", location: "Tebet", address: "Jl. Tebet Timur Dalam, Jakarta Selatan",
-    price: 1650000, type: "Campur", amenities: ["Wi-Fi", "Lemari", "Parkir"], distance: "9 menit ke Universitas Sahid",
-    image: "https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=900&q=85",
-    description: "Tempat tinggal nyaman dengan kamar terang dan suasana lingkungan yang hangat. Tersedia area parkir dan dapur yang bisa digunakan bersama."
-  },
-  {
-    id: 9, name: "Pondok Asri", location: "Rawamangun", address: "Jl. Balai Pustaka Timur, Rawamangun, Jakarta Timur",
-    price: 1100000, type: "Putra", amenities: ["Wi-Fi", "Kamar mandi dalam", "Parkir"], distance: "7 menit ke UNJ",
-    image: "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=900&q=85",
-    description: "Kos putra sederhana dan terawat dengan lokasi strategis dekat kampus UNJ. Kamar mandi pribadi dan Wi-Fi sudah termasuk dalam harga."
-  },
-  {
-    id: 10, name: "Kost Mahoni", location: "Cempaka Putih", address: "Jl. Percetakan Negara, Cempaka Putih, Jakarta Pusat",
-    price: 1450000, type: "Putri", amenities: ["Wi-Fi", "AC", "Lemari"], distance: "8 menit ke YARSI",
-    image: "https://images.unsplash.com/photo-1616486338812-3dadae4b4ace?auto=format&fit=crop&w=900&q=85",
-    description: "Kamar bersih dengan fasilitas AC, lemari, dan internet cepat. Lokasi dekat kampus, rumah sakit, dan halte transportasi umum."
-  },
-  {
-    id: 11, name: "Kost Kencana", location: "Pancoran", address: "Jl. Pengadegan Timur, Pancoran, Jakarta Selatan",
-    price: 1750000, type: "Putra", amenities: ["Wi-Fi", "AC", "Kamar mandi dalam"], distance: "10 menit ke Universitas Trilogi",
-    image: "https://images.unsplash.com/photo-1616486029423-aaa4789e8c9a?auto=format&fit=crop&w=900&q=85",
-    description: "Hunian tenang di area Pancoran dengan kamar ber-AC dan kamar mandi dalam. Akses mudah ke kampus dan transportasi umum."
-  },
-  {
-    id: 12, name: "Kost Seruni", location: "Depok", address: "Jl. Akses UI, Kelapa Dua, Depok",
-    price: 850000, type: "Putri", amenities: ["Wi-Fi", "Dapur bersama", "Parkir"], distance: "10 menit ke Universitas Indonesia",
-    image: "https://images.unsplash.com/photo-1618221195710-dd6b41faaea6?auto=format&fit=crop&w=900&q=85",
-    description: "Kos terjangkau untuk mahasiswi dengan akses ke dapur bersama dan parkir. Berada di lingkungan yang ramai dan dekat beragam tempat makan."
-  }
-];
-
-properties.forEach(property => {
-  property.ownerId = `listing:${property.id}`;
-});
-
 const state = {
   type: "Semua",
   favoritesOnly: false,
@@ -374,13 +295,13 @@ function formatPrice(price) {
 }
 
 function allProperties() {
-  return [...state.customProperties, ...properties].filter(property =>
+  return state.customProperties.filter(property =>
     property.status === undefined || property.status === "approved"
   );
 }
 
 function getOwnerId(property) {
-  return String(property.ownerId || `listing:${property.id}`);
+  return String(property.ownerId || "");
 }
 
 function getReviews(property) {
@@ -416,18 +337,22 @@ function matchesFilters(property) {
 }
 
 function renderProperties() {
-  const visible = allProperties().filter(matchesFilters);
+  const listings = allProperties();
+  const visible = listings.filter(matchesFilters);
   if (state.sort === "price-asc") visible.sort((a, b) => a.price - b.price);
   if (state.sort === "price-desc") visible.sort((a, b) => b.price - a.price);
   const paged = visible.slice(0, state.visibleLimit);
   grid.innerHTML = paged.map(propertyCard).join("");
   grid.hidden = paged.length === 0;
   emptyState.hidden = visible.length !== 0;
+  emptyState.querySelector("h3").textContent = tr(listings.length ? "listing.emptyTitle" : "listing.noListingsTitle");
+  emptyState.querySelector("p").textContent = tr(listings.length ? "listing.emptyDescription" : "listing.noListingsDescription");
+  document.querySelector("#reset-filters").hidden = listings.length === 0;
   resultsCount.textContent = tr("listing.results", { count: visible.length });
   favoriteCount.textContent = state.favorites.length;
   document.querySelector("#load-more").hidden = state.favoritesOnly || visible.length <= state.visibleLimit;
   const chipCount = document.querySelector(".chip-count");
-  if (chipCount) chipCount.textContent = String(allProperties().length);
+  if (chipCount) chipCount.textContent = String(listings.length);
   listingTitle.textContent = state.favoritesOnly ? tr("listing.savedTitle") : state.search ? tr("listing.inArea", { location: state.search }) : tr("listing.title");
   listingSubtitle.textContent = state.favoritesOnly ? tr("listing.savedSubtitle") : tr("listing.subtitle");
 }
@@ -542,7 +467,10 @@ function showDetail(id) {
   const ownerRating = getRatingSummary(ownerReviews, "ownerRating");
   const typeTranslation = { Putri: "listing.womenOnly", Putra: "listing.menOnly", Campur: "listing.mixed" };
   const account = getSignedInAccount();
-  const canChat = /^\d+$/.test(String(property.ownerId ?? "")) &&
+  const hasRegisteredOwner = /^\d+$/.test(String(property.ownerId ?? ""));
+  const canChat = hasRegisteredOwner &&
+    (!account || account.role === "pencari");
+  const chatUnavailable = !hasRegisteredOwner &&
     (!account || account.role === "pencari");
   const reviewCards = reviews.length
     ? reviews.map(review => {
@@ -579,7 +507,7 @@ function showDetail(id) {
           <p class="review-prototype-note">${escapeHtml(tr("reviews.prototypeNote"))}</p>
         </form>
       </section>
-      ${canChat ? `<button class="button contact-owner" type="button" data-chat="${escapeAttribute(property.id)}">${escapeHtml(tr("chat.start"))}</button>` : ""}
+      ${canChat ? `<button class="button contact-owner" type="button" data-chat="${escapeAttribute(property.id)}">${escapeHtml(tr("chat.start"))}</button>` : chatUnavailable ? `<p class="chat-unavailable-note">${escapeHtml(tr("chat.ownerUnavailable"))}</p>` : ""}
     </div>`;
   openModal("#detail-modal");
 }
@@ -587,6 +515,10 @@ function showDetail(id) {
 function openChat(id) {
   const property = allProperties().find(item => String(item.id) === String(id));
   if (!property) return;
+  if (!/^\d+$/.test(String(property.ownerId ?? ""))) {
+    showToast(tr("chat.ownerUnavailable"));
+    return;
+  }
   if (!getSignedInAccount()) {
     showToast(tr("auth.loginRequired"));
     window.location.href = "login.html";
