@@ -10,10 +10,10 @@
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=DM+Sans:wght@400;500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="styles.css">
-  <link rel="stylesheet" href="auth.css?v=3">
+  <link rel="stylesheet" href="auth.css?v=4">
   <script src="utils.js?v=2" defer></script>
-  <script src="i18n.js?v=4" defer></script>
-  <script src="auth.js?v=3" defer></script>
+  <script src="i18n.js?v=5" defer></script>
+  <script src="auth.js?v=4" defer></script>
 </head>
 <body class="auth-page">
   <header class="auth-header">
@@ -68,7 +68,7 @@
         <section class="auth-form forgot-password-panel" id="forgot-password-form" hidden>
           <div class="forgot-password-heading">
             <strong data-i18n="auth.supportTitle">Chat admin untuk bantuan sandi</strong>
-            <button type="button" id="forgot-password-close" aria-label="Tutup reset kata sandi">×</button>
+            <button type="button" id="forgot-password-close" aria-label="Tutup chat bantuan" data-i18n-aria-label="auth.closeSupport">×</button>
           </div>
           <p class="support-intro" data-i18n="auth.supportIntro">Kirim pesan ke admin. Jangan kirim kata sandi; admin akan membantu setelah memeriksa permintaanmu.</p>
           <form class="support-start-form" id="support-start-form">
@@ -78,7 +78,7 @@
             <textarea id="support-first-message" name="message" rows="3" maxlength="1000" required data-i18n-placeholder="auth.supportMessagePlaceholder" placeholder="Ceritakan bahwa kamu perlu bantuan mengganti kata sandi."></textarea>
             <button class="button button-primary auth-submit" type="submit" data-i18n="auth.supportStart">Mulai chat admin</button>
           </form>
-          <section class="support-conversation" id="support-conversation" hidden aria-label="Percakapan dengan admin">
+          <section class="support-conversation" id="support-conversation" hidden aria-label="Percakapan dengan admin" data-i18n-aria-label="auth.supportConversation">
             <div class="support-messages" id="support-messages" role="log" aria-live="polite"></div>
             <form class="support-reply-form" id="support-reply-form">
               <label for="support-reply" data-i18n="auth.supportReply">Balas admin</label>

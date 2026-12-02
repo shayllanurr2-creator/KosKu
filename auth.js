@@ -142,7 +142,7 @@ function showResetMessage(message) {
   const element = document.querySelector("#reset-message");
   if (!element) return;
   element.textContent = message;
-  element.classList.add("visible");
+  element.classList.toggle("visible", Boolean(message));
 }
 
 const forgotButton = document.querySelector("#forgot-password-button");
