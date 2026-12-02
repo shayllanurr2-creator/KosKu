@@ -3,8 +3,8 @@
     id: {
       "nav.label": "Navigasi utama", "nav.search": "Cari Kos", "nav.explore": "Jelajahi", "nav.login": "Masuk",
       "nav.logout": "Keluar", "nav.favorites": "Favorit", "nav.home": "KosKu Beranda", "nav.backHome": "Kembali ke beranda",
-      "profile.open": "Buka dashboard profil", "profile.close": "Tutup profil",
-      "profile.kicker": "AKUN SAYA", "profile.title": "Dashboard profil",
+      "profile.open": "Buka profil", "profile.close": "Tutup profil",
+      "profile.kicker": "AKUN SAYA", "profile.title": "Profil",
       "profile.intro": "Kelola informasi pribadi dan keamanan akunmu.",
       "profile.changePhoto": "Ganti foto", "profile.selectPhoto": "Pilih foto profil",
       "profile.removePhoto": "Hapus foto", "profile.accountType": "Jenis akun",
@@ -175,8 +175,8 @@
     en: {
       "nav.label": "Main navigation", "nav.search": "Find a room", "nav.explore": "Explore", "nav.login": "Sign in",
       "nav.logout": "Sign out", "nav.favorites": "Favorites", "nav.home": "KosKu Home", "nav.backHome": "Back to home",
-      "profile.open": "Open profile dashboard", "profile.close": "Close profile",
-      "profile.kicker": "MY ACCOUNT", "profile.title": "Profile dashboard",
+      "profile.open": "Open profile", "profile.close": "Close profile",
+      "profile.kicker": "MY ACCOUNT", "profile.title": "Profile",
       "profile.intro": "Manage your personal information and account security.",
       "profile.changePhoto": "Change photo", "profile.selectPhoto": "Choose profile photo",
       "profile.removePhoto": "Remove photo", "profile.accountType": "Account type",
